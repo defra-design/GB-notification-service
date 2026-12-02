@@ -9,12 +9,12 @@
 }) }}
 
 {% if entryShowManageAccount %}
-  {% set entryManageAccountItem = '<li class="govuk-service-navigation__item"><a class="govuk-service-navigation__link" href="#">Manage account</a></li>' %}
+  {# Manage account sits next to Sign out at the right-hand end, as on the
+     pages inside an import type (layouts/main.html) #}
   {{ govukServiceNavigation({
     serviceName: "Import notification service",
     slots: {
-      navigationStart: entryManageAccountItem,
-      navigationEnd: '<li class="govuk-service-navigation__item app-service-navigation__item--end app-service-navigation__item--last"><a class="govuk-service-navigation__link" href="/entry/start">Sign out</a></li>'
+      navigationEnd: '<li class="govuk-service-navigation__item app-service-navigation__item--end"><a class="govuk-service-navigation__link" href="#">Manage account</a></li><li class="govuk-service-navigation__item app-service-navigation__item--last"><a class="govuk-service-navigation__link" href="/entry/start">Sign out</a></li>'
     }
   }) }}
 {% endif %}

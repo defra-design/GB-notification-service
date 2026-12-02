@@ -2603,7 +2603,10 @@ function getUkAirportDisplayOptions () {
 function isValidPortOfEntry (portOfEntry) {
   const normalised = (portOfEntry || '').trim().toLowerCase()
 
-  return getUkAirportDisplayOptions().some((option) => option.toLowerCase() === normalised)
+  // Accept "London Heathrow - LHR" (as chosen from the list) or the name on
+  // its own (as stored on draft notifications opened from the dashboard).
+  return getUkAirportDisplayOptions().some((option) => option.toLowerCase() === normalised) ||
+    ukAirports.some((airport) => airport.name.toLowerCase() === normalised)
 }
 
 function isValidExitBorderControlPost (exitBorderControlPost) {
@@ -5031,8 +5034,21 @@ function getArrivalDetailsContinuePath (sessionData) {
   return getNextJourneyPath('/arrival-details', sessionData)
 }
 
+const ARRIVAL_DATE_MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
 function parseArrivalDisplayDate (value) {
-  const trimmed = (value || '').trim()
+  let trimmed = (value || '').trim()
+
+  // Draft notifications opened from the dashboard store the date in words
+  // ("14 December 2026"). Read it as the same date in the picker's format.
+  const wordsMatch = trimmed.match(/^(\d{1,2}) ([A-Za-z]+) (\d{4})$/)
+  if (wordsMatch) {
+    const monthIndex = ARRIVAL_DATE_MONTH_NAMES.indexOf(wordsMatch[2].toLowerCase())
+    if (monthIndex !== -1) {
+      trimmed = `${Number(wordsMatch[1])}/${monthIndex + 1}/${wordsMatch[3]}`
+    }
+  }
+
   const match = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
 
   if (!match) {
@@ -10187,17 +10203,22 @@ function getDashboardViewModel (sessionData = {}, query = {}) {
   })
   const dashboardListPath = getDashboardListPath(sessionData, category)
   const categoryHeading = DASHBOARD_CATEGORIES[category] && DASHBOARD_CATEGORIES[category].heading
-  // Design release 2 heads both its category dashboards the way Round 2
-  // (Live animals) does: "Your import notifications", with the category as
-  // the heading of the list below.
-  const dashboardPageHeading = (
+  // Round 2 (Live animals) and Round 1 (Germinals) head their dashboards
+  // "Your import notifications", with the category as the heading of the list
+  // below. Design release 2 and the Sign-in to dashboard version use the
+  // import type as the H1, with "Notifications" heading the list.
+  const usesYourImportNotificationsHeading = (
     (sessionData._isTesting3Version && category === 'live-animals') ||
-    (sessionData._isTesting4Version && category === 'germinal-products') ||
-    (isDesignRelease21OnlySessionData(sessionData) && categoryHeading)
+    (sessionData._isTesting4Version && category === 'germinal-products')
   )
+  const dashboardPageHeading = usesYourImportNotificationsHeading
     ? 'Your import notifications'
     : categoryHeading || 'Live animals and germinal products'
-  const dashboardSectionHeading = categoryHeading || 'Notifications'
+  const dashboardSectionHeading = (
+    isDesignRelease21OnlySessionData(sessionData) && categoryHeading
+  )
+    ? 'Notifications'
+    : categoryHeading || 'Notifications'
   const actionsHref = category ? `/actions?category=${encodeURIComponent(category)}` : '/actions'
   const changesHref = category ? `/changes?category=${encodeURIComponent(category)}` : '/changes'
 
@@ -12540,6 +12561,14 @@ function ensureUploadedDocuments (sessionData) {
     sessionData.uploadedDocuments = []
   }
 
+  // Draft notifications opened from the dashboard come with documents that
+  // have no id, which broke their Remove links. Give each one an id.
+  sessionData.uploadedDocuments.forEach((document, index) => {
+    if (document && !document.id) {
+      document.id = `saved-document-${index + 1}`
+    }
+  })
+
   return sessionData.uploadedDocuments
 }
 
@@ -13334,25 +13363,74 @@ function readCookie (req, name) {
 }
 
 const ENTRY_TYPES = {
+  // text is the short name used on the dashboards, and with hint is the link
+  // on the "choose" page (/entry/choose). altLinkText and altHint
+  // are the alternative wording on /entry/choose-2, kept as a
+  // separate page so the two can be compared side by side.
   'live-animals': {
     text: 'Live animals',
-    hint: 'Includes livestock, horses, poultry and other birds, pets, bees, reptiles and hatching eggs.'
+    hint: 'Includes livestock, horses, poultry and other birds, pets, bees, reptiles and hatching eggs.',
+    altLinkText: 'Live animals from the EU',
+    altHint: 'Such as livestock, pets, wild animals and zoo animals'
   },
   'germinal-products': {
     text: 'Germinal products',
-    hint: 'Animal semen, ova and embryos.'
+    hint: 'Animal semen, ova and embryos.',
+    altLinkText: 'Germinal products from the EU',
+    altHint: 'Animal semen, ova and embryos'
   },
   'marine-fish': {
     text: 'Wild marine fish',
     hint: 'Wild marine fish, cephalopods and crustaceans.',
+    altLinkText: 'Wild marine fish, cephalopods and crustaceans from any country',
     placeholder: true
   },
   'high-risk-plants': {
     text: 'High-risk plants',
-    placeholder: true,
-    hint: 'Plant products that can carry plant diseases: seed and ware potatoes, wood and bark, and plants for planting.'
+    hint: 'Plant products that can carry plant diseases: seed and ware potatoes, wood and bark, and plants for planting.',
+    altLinkText: 'High-risk plant products from the EU',
+    altHint: 'Seed and ware potatoes, wood and bark, and plants for planting only',
+    placeholder: true
   }
 }
+
+// The "next time you sign in" notice on the choose pages can be hidden for
+// good. The choice is kept in a cookie so it survives signing out.
+const ENTRY_HIDE_NOTICE_COOKIE = 'entry-hide-next-sign-in-notice'
+const ENTRY_CHOOSE_PAGES = ['choose', 'choose-2', 'choose-3', 'choose-4', 'choose-5', 'choose-6']
+
+function getEntryChooseNoticeLocals (req, page) {
+  return {
+    showNextSignInNotice: readCookie(req, ENTRY_HIDE_NOTICE_COOKIE) !== 'yes',
+    hideNextSignInNoticeHref: `${ENTRY_BASE_PATH}/hide-next-sign-in-notice?from=${page}`
+  }
+}
+
+router.get('/hide-next-sign-in-notice', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  const from = ENTRY_CHOOSE_PAGES.includes(req.query.from) ? req.query.from : 'choose'
+
+  res.cookie(ENTRY_HIDE_NOTICE_COOKIE, 'yes', {
+    path: ENTRY_BASE_PATH,
+    sameSite: 'lax',
+    maxAge: 365 * 24 * 60 * 60 * 1000
+  })
+
+  return res.redirect(`${ENTRY_BASE_PATH}/${from}`)
+})
+
+// Commodity type code shown on its own line under each type on the "choose" pages (like
+// CHED-A in IPAFFS). GBN-PP is a placeholder made up for the prototype.
+const ENTRY_TYPE_CODES = {
+  'live-animals': 'GBN-AG',
+  'germinal-products': 'GBN-AG',
+  'high-risk-plants': 'GBN-PP',
+  'marine-fish': 'GBN-FIS'
+}
+
+// Order of the links on the "choose" pages: wild marine fish goes last
+const ENTRY_TYPE_LINK_ORDER = ['live-animals', 'germinal-products', 'high-risk-plants', 'marine-fish']
 
 router.get('/start', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
@@ -13379,9 +13457,110 @@ router.get('/choose', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
 
   return res.render('choose-links', {
-    typeItems: Object.keys(ENTRY_TYPES).map((value) => ({
+    ...getEntryChooseNoticeLocals(req, 'choose'),
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
       text: ENTRY_TYPES[value].text,
       hint: ENTRY_TYPES[value].hint,
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Same page with the alternative link wording, for side-by-side comparison
+router.get('/choose-2', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-2'),
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      text: ENTRY_TYPES[value].altLinkText,
+      hint: ENTRY_TYPES[value].altHint,
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Third wording: "from the EU" and "from any country" move out of the link
+// and into the text underneath it
+const ENTRY_TYPE_WORDING_3 = {
+  'live-animals': {
+    text: 'Live animals',
+    hint: 'From the EU, such as livestock, pets, wild animals and zoo animals'
+  },
+  'germinal-products': {
+    text: 'Germinal products',
+    hint: 'From the EU: animal semen, ova and embryos'
+  },
+  'marine-fish': {
+    text: 'Wild marine fish, cephalopods and crustaceans',
+    hint: 'From any country'
+  },
+  'high-risk-plants': {
+    text: 'High-risk plant products',
+    hint: 'From the EU: seed and ware potatoes, wood and bark, and plants for planting only'
+  }
+}
+
+router.get('/choose-3', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-3'),
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      ...ENTRY_TYPE_WORDING_3[value],
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Fourth version: the same wording as /entry/choose-3, shown as a card for
+// each import type instead of a list of links
+router.get('/choose-4', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-4'),
+    typeLayout: 'cards',
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      ...ENTRY_TYPE_WORDING_3[value],
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Fifth version: the cards from /entry/choose-4 stacked in one column
+router.get('/choose-5', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-5'),
+    typeLayout: 'cards',
+    typeCardsStacked: true,
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      ...ENTRY_TYPE_WORDING_3[value],
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Sixth version: the stacked cards from /entry/choose-5 with the code
+// right-aligned at the top of each card
+router.get('/choose-6', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-6'),
+    typeLayout: 'cards',
+    typeCardsStacked: true,
+    typeCodeRightAligned: true,
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      ...ENTRY_TYPE_WORDING_3[value],
       href: `${ENTRY_BASE_PATH}/go/${value}`
     }))
   })
