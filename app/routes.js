@@ -25,6 +25,9 @@ const getActiveConsignmentAddressSections = consignmentAddressSections.getActive
 const getActiveConsignmentAddressSectionsForCommodityCodes = consignmentAddressSections.getActiveConsignmentAddressSectionsForCommodityCodes
 const consignmentAddresses = require('./data/consignment-addresses')
 const transporters = require('./data/transporters')
+const northernIrelandTransporters = require('./data/transporters-northern-ireland')
+const greatBritainTransporters = require('./data/transporters-great-britain')
+const transporterRedesignContactDetails = require('./data/transporter-redesign-contact-details')
 const transporterTypes = require('./data/transporter-types')
 const addressBookData = require('./data/address-book')
 const addressBookAddressTypes = require('./data/address-book-address-types')
@@ -2603,7 +2606,10 @@ function getUkAirportDisplayOptions () {
 function isValidPortOfEntry (portOfEntry) {
   const normalised = (portOfEntry || '').trim().toLowerCase()
 
-  return getUkAirportDisplayOptions().some((option) => option.toLowerCase() === normalised)
+  // Accept "London Heathrow - LHR" (as chosen from the list) or the name on
+  // its own (as stored on draft notifications opened from the dashboard).
+  return getUkAirportDisplayOptions().some((option) => option.toLowerCase() === normalised) ||
+    ukAirports.some((airport) => airport.name.toLowerCase() === normalised)
 }
 
 function isValidExitBorderControlPost (exitBorderControlPost) {
@@ -3785,12 +3791,190 @@ function getSessionTransporters (sessionData) {
 }
 
 function getAllTransporters (sessionData = {}) {
+  // The transporter redesign also lists example Northern Ireland transporters
+  if (sessionData && sessionData.transporterDesign === 'new') {
+    const deletedIds = sessionData.deletedTransporterIds || []
+    const edits = sessionData.transporterEdits || {}
+
+    // Northern Ireland transporters can be changed or deleted in the redesign
+    return [
+      ...getSessionTransporters(sessionData),
+      ...northernIrelandTransporters,
+      ...greatBritainTransporters.transporters,
+      ...transporters.filter((transporter) => !greatBritainTransporters.replacedTransporterIds.includes(transporter.id))
+    ]
+      .filter((transporter) => !deletedIds.includes(transporter.id))
+      .map((transporter) => ({
+        ...transporter,
+        ...(transporterRedesignContactDetails[transporter.id] || {}),
+        ...(edits[transporter.id] || {})
+      }))
+  }
+
   return [...getSessionTransporters(sessionData), ...transporters]
 }
 
-function buildTransporterResults (searchQuery = '', sessionData = {}) {
+// Design release 2.1 asks for the transporter type first, then shows a list
+// of only commercial or only private transporters
+const TRANSPORTER_TYPE_FLOW_BASE = '/design-release-2.1'
+const TRANSPORTER_LIST_TYPES = ['commercial', 'private']
+
+// The redesign sits alongside the original design so both can be demonstrated.
+// Add ?transporter-design=new (or =original) to the Design release 2.1
+// dashboard or transporter page to switch. The choice is kept in the session.
+function applyTransporterDesignChoice (req, res) {
+  const choice = String((req.query && req.query['transporter-design']) || '').trim().toLowerCase()
+
+  if (
+    res && res.locals && res.locals.journeyBasePath === TRANSPORTER_TYPE_FLOW_BASE &&
+    ['new', 'original'].includes(choice)
+  ) {
+    req.session.data.transporterDesign = choice
+  }
+}
+
+function isTransporterTypeFlow (req, res) {
+  return Boolean(
+    res && res.locals && res.locals.journeyBasePath === TRANSPORTER_TYPE_FLOW_BASE &&
+    req && req.session && req.session.data && req.session.data.transporterDesign === 'new'
+  )
+}
+
+function normaliseTransporterListType (value) {
+  const type = String(value || '').trim().toLowerCase()
+
+  return TRANSPORTER_LIST_TYPES.includes(type) ? type : ''
+}
+
+// Transporters authorised by DAERA are added by users, so users can change or
+// delete them. Transporters approved by APHA in Great Britain are read only.
+function isNorthernIrelandTransporter (transporter) {
+  if (!transporter || normaliseTransporterListType(transporter.type) !== 'commercial') {
+    return false
+  }
+
+  return transporter.approvedBy
+    ? transporter.approvedBy === 'Northern Ireland'
+    : transporter.status === 'New'
+}
+
+// In the redesign, users can change or delete Northern Ireland commercial
+// transporters and any private transporter
+function canManageTransporter (transporter) {
+  return isNorthernIrelandTransporter(transporter) ||
+    Boolean(transporter && normaliseTransporterListType(transporter.type) === 'private')
+}
+
+function getTransporterEditForm (transporter) {
+  const details = transporter.details || {}
+  const parts = String(transporter.address || '').split(',').map((part) => part.trim()).filter(Boolean)
+  // Without saved address lines, read them from "line 1, [line 2,] town, county, postcode"
+  const fromAddress = parts.length >= 4
+    ? {
+        addressLine1: parts[0],
+        addressLine2: parts.slice(1, parts.length - 3).join(', '),
+        townOrCity: parts[parts.length - 3],
+        county: parts[parts.length - 2],
+        postcode: parts[parts.length - 1]
+      }
+    : { addressLine1: parts[0] || '', addressLine2: '', townOrCity: parts[1] || '', county: '', postcode: parts[2] || '' }
+
+  return {
+    authorisationNumber: transporter.approvalNumber || '',
+    name: transporter.name || '',
+    addressLine1: details.addressLine1 || fromAddress.addressLine1,
+    addressLine2: details.addressLine1 ? (details.addressLine2 || '') : fromAddress.addressLine2,
+    townOrCity: details.townOrCity || fromAddress.townOrCity,
+    county: details.addressLine1 ? (details.county || '') : fromAddress.county,
+    postcode: details.postcode || fromAddress.postcode,
+    email: transporter.email != null ? transporter.email : (details.email || ''),
+    phone: transporter.telephone != null ? transporter.telephone : (details.phone || '')
+  }
+}
+
+function parseTransporterEditFormBody (body) {
+  const field = (name) => String(body[name] || '').trim()
+
+  return {
+    authorisationNumber: field('transporterEditAuthorisationNumber'),
+    name: field('transporterEditName'),
+    addressLine1: field('transporterEditAddressLine1'),
+    addressLine2: field('transporterEditAddressLine2'),
+    townOrCity: field('transporterEditTownOrCity'),
+    county: field('transporterEditCounty'),
+    postcode: field('transporterEditPostcode'),
+    email: field('transporterEditEmail'),
+    phone: field('transporterEditPhone')
+  }
+}
+
+function validateTransporterEditForm (form, isPrivate = false) {
+  const errors = {}
+  const errorList = []
+  const addError = (key, text, href) => {
+    errors[key] = { text }
+    errorList.push({ text, href })
+  }
+
+  if (!isPrivate && !form.authorisationNumber) {
+    addError('transporterEditAuthorisationNumber', 'Enter a transporter authorisation number', '#transporter-edit-authorisation-number')
+  }
+
+  if (!form.name) {
+    addError('transporterEditName', 'Enter a name or organisation name', '#transporter-edit-name')
+  }
+
+  if (!form.addressLine1) {
+    addError('transporterEditAddressLine1', 'Enter address line 1', '#transporter-edit-address-line-1')
+  }
+
+  if (!form.townOrCity) {
+    addError('transporterEditTownOrCity', 'Enter a town or city', '#transporter-edit-town-or-city')
+  }
+
+  if (isPrivate) {
+    if (!form.postcode) {
+      addError('transporterEditPostcode', 'Enter a postcode', '#transporter-edit-postcode')
+    }
+  } else if (!form.postcode || !isUkPostcode(form.postcode) || !/^bt/i.test(form.postcode)) {
+    addError('transporterEditPostcode', 'Enter a full Northern Ireland postcode, like BT1 5GS', '#transporter-edit-postcode')
+  }
+
+  return { errors, errorList }
+}
+
+// Finds a transporter the user can change or delete, for those pages.
+// Anything else goes back to the transporter page.
+function getManageableTransporter (req, res) {
+  const transporter = isTransporterTypeFlow(req, res)
+    ? getTransporterById((req.params.transporterId || '').trim(), req.session.data)
+    : null
+
+  return canManageTransporter(transporter) ? transporter : null
+}
+
+function getTransporterListPath (transporter) {
+  return `/transporter?type=${normaliseTransporterListType(transporter.type) || 'commercial'}`
+}
+
+function renderTransporterEditPage (req, res, transporter, locals = {}) {
+  return res.render('transporter-edit', {
+    backLink: getTransporterListPath(transporter),
+    isPrivate: normaliseTransporterListType(transporter.type) === 'private',
+    formAction: `/transporter/${encodeURIComponent(transporter.id)}/edit`,
+    formValues: getTransporterEditForm(transporter),
+    notificationReference: req.session.data.notificationReference || PROTOTYPE_NOTIFICATION_REFERENCE,
+    data: req.session.data,
+    ...locals
+  })
+}
+
+function buildTransporterResults (searchQuery = '', sessionData = {}, listType = '', addressBookBasePath = '/address-book') {
   const query = searchQuery.trim().toLowerCase()
-  const allTransporters = getAllTransporters(sessionData)
+  const allTransporters = getAllTransporters(sessionData).filter((transporter) =>
+    !listType || normaliseTransporterListType(transporter.type) === listType
+  )
+  const returnPath = listType ? `/transporter?type=${listType}` : '/transporter'
   const filtered = query
     ? allTransporters.filter((transporter) => formatTransporterForSearch(transporter).includes(query))
     : allTransporters
@@ -3799,9 +3983,28 @@ function buildTransporterResults (searchQuery = '', sessionData = {}) {
     transporters: filtered.map((transporter) => ({
       ...transporter,
       searchText: formatTransporterForSearch(transporter),
-      viewHref: buildAddressViewHref(transporter.id, '/transporter')
+      viewHref: buildAddressViewHref(transporter.id, returnPath, addressBookBasePath),
+      // Shown under the address in the redesign's lists
+      contactPhone: transporter.telephone != null ? transporter.telephone : ((transporter.details || {}).phone || ''),
+      contactEmail: transporter.email != null ? transporter.email : ((transporter.details || {}).email || ''),
+      canManage: canManageTransporter(transporter),
+      approvedBy: isNorthernIrelandTransporter(transporter) ? 'DAERA' : 'APHA',
+      editHref: `/transporter/${encodeURIComponent(transporter.id)}/edit`,
+      deleteHref: `/transporter/${encodeURIComponent(transporter.id)}/delete`
     }))
   }
+}
+
+function renderTransporterTypePage (req, res, locals = {}) {
+  const sessionData = req.session.data
+
+  return res.render('transporter-type', {
+    backLink: getJourneyBackLink(req, '/notification-hub'),
+    notificationReference: sessionData.notificationReference || PROTOTYPE_NOTIFICATION_REFERENCE,
+    selectedTransporterType: normaliseTransporterListType(sessionData.transporter && sessionData.transporter.type),
+    data: sessionData,
+    ...locals
+  })
 }
 
 function renderTransporterPage (req, res, locals = {}) {
@@ -3814,11 +4017,18 @@ function renderTransporterPage (req, res, locals = {}) {
     delete sessionData.transporterSuccessMessage
   }
 
-  return res.render('transporter', {
+  return res.render(isTransporterTypeFlow(req, res) ? 'transporter-redesign' : 'transporter', {
     backLink: getJourneyBackLink(req, '/notification-hub'),
     fromTemplateReview,
     notificationReference: sessionData.notificationReference || PROTOTYPE_NOTIFICATION_REFERENCE,
-    transporterResults: buildTransporterResults(searchQuery, sessionData),
+    // The redesign's example transporters only exist inside this version, so
+    // View details has to open this version's address book, not the shared one
+    transporterResults: buildTransporterResults(
+      searchQuery,
+      sessionData,
+      locals.transporterListType || '',
+      isTransporterTypeFlow(req, res) ? getAddressBookBasePath(res) : '/address-book'
+    ),
     selectedTransporterId: locals.selectedTransporterId != null
       ? locals.selectedTransporterId
       : sessionData.transporterId || getMatchingTransporterIdForSession(sessionData) || '',
@@ -3917,6 +4127,13 @@ function validateTransporterType (transporterType) {
 }
 
 function redirectIfTransporterAddTypeNot (req, res, expectedType) {
+  // Design release 2.1 links to each add journey from its own transporter
+  // list, so the type is already known
+  if (isTransporterTypeFlow(req, res)) {
+    req.session.data.transporterAddType = expectedType
+    return false
+  }
+
   if (req.session.data.transporterAddType === expectedType) {
     return false
   }
@@ -4289,8 +4506,11 @@ function renderTransporterAddPrivatePage (req, res, locals = {}) {
         ? 'details'
         : 'postcode'))
 
-  return res.render('transporter-add-private', {
-    backLink: '/transporter/add',
+  return res.render(isTransporterTypeFlow(req, res) ? 'transporter-add-private-redesign' : 'transporter-add-private', {
+    backLink: isTransporterTypeFlow(req, res) && !fromAddressBook
+      ? '/transporter?type=private'
+      : '/transporter/add',
+    showDuplicateWarning: isTransporterTypeFlow(req, res) && !fromAddressBook,
     showAddressLookup,
     lookupStep,
     lookupPostcode: '',
@@ -4340,10 +4560,17 @@ function renderTransporterAddCommercialPage (req, res, locals = {}) {
     details: '/transporter/add/commercial?step=postcode'
   }
 
-  return res.render('transporter-add-commercial', {
+  return res.render(isTransporterTypeFlow(req, res) ? 'transporter-add-commercial-redesign' : 'transporter-add-commercial', {
     lookupPostcode: '',
     lookupResultItems: [],
-    backLink: commercialStepBackLinks[lookupStep] || '/transporter/add',
+    backLink: commercialStepBackLinks[lookupStep] || (
+      isTransporterTypeFlow(req, res) && !sessionData.addressBookAddingTransporter
+        ? '/transporter?type=commercial'
+        : '/transporter/add'
+    ),
+    showDuplicateWarning: isTransporterTypeFlow(req, res) && !sessionData.addressBookAddingTransporter,
+    northernIrelandOnly: isTransporterTypeFlow(req, res),
+    postcodeLookupLabel: isTransporterTypeFlow(req, res) ? 'Enter a Northern Ireland postcode' : '',
     notificationReference: sessionData.notificationReference || PROTOTYPE_NOTIFICATION_REFERENCE,
     formValues,
     countryItems: buildCommercialTransporterCountryItems(),
@@ -5031,8 +5258,21 @@ function getArrivalDetailsContinuePath (sessionData) {
   return getNextJourneyPath('/arrival-details', sessionData)
 }
 
+const ARRIVAL_DATE_MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
 function parseArrivalDisplayDate (value) {
-  const trimmed = (value || '').trim()
+  let trimmed = (value || '').trim()
+
+  // Draft notifications opened from the dashboard store the date in words
+  // ("14 December 2026"). Read it as the same date in the picker's format.
+  const wordsMatch = trimmed.match(/^(\d{1,2}) ([A-Za-z]+) (\d{4})$/)
+  if (wordsMatch) {
+    const monthIndex = ARRIVAL_DATE_MONTH_NAMES.indexOf(wordsMatch[2].toLowerCase())
+    if (monthIndex !== -1) {
+      trimmed = `${Number(wordsMatch[1])}/${monthIndex + 1}/${wordsMatch[3]}`
+    }
+  }
+
   const match = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
 
   if (!match) {
@@ -10187,17 +10427,22 @@ function getDashboardViewModel (sessionData = {}, query = {}) {
   })
   const dashboardListPath = getDashboardListPath(sessionData, category)
   const categoryHeading = DASHBOARD_CATEGORIES[category] && DASHBOARD_CATEGORIES[category].heading
-  // Design release 2 heads both its category dashboards the way Round 2
-  // (Live animals) does: "Your import notifications", with the category as
-  // the heading of the list below.
-  const dashboardPageHeading = (
+  // Round 2 (Live animals) and Round 1 (Germinals) head their dashboards
+  // "Your import notifications", with the category as the heading of the list
+  // below. Design release 2 and the Sign-in to dashboard version use the
+  // import type as the H1, with "Notifications" heading the list.
+  const usesYourImportNotificationsHeading = (
     (sessionData._isTesting3Version && category === 'live-animals') ||
-    (sessionData._isTesting4Version && category === 'germinal-products') ||
-    (isDesignRelease21OnlySessionData(sessionData) && categoryHeading)
+    (sessionData._isTesting4Version && category === 'germinal-products')
   )
+  const dashboardPageHeading = usesYourImportNotificationsHeading
     ? 'Your import notifications'
     : categoryHeading || 'Live animals and germinal products'
-  const dashboardSectionHeading = categoryHeading || 'Notifications'
+  const dashboardSectionHeading = (
+    isDesignRelease21OnlySessionData(sessionData) && categoryHeading
+  )
+    ? 'Notifications'
+    : categoryHeading || 'Notifications'
   const actionsHref = category ? `/actions?category=${encodeURIComponent(category)}` : '/actions'
   const changesHref = category ? `/changes?category=${encodeURIComponent(category)}` : '/changes'
 
@@ -11064,7 +11309,9 @@ function renderAddressBookViewPage (req, res) {
   return res.render('address-book-view', {
     ...viewModel,
     showAddressBookOnlyNotice: isDesignRelease21SessionData(req.session.data) &&
-      cameFromNotificationAddressSelection(req.query.return, addressBookBasePath)
+      cameFromNotificationAddressSelection(req.query.return, addressBookBasePath) &&
+      // In the transporter redesign, transporters are changed from their own list
+      !(isTransporterTypeFlow(req, res) && String(req.query.return || '').startsWith('/transporter'))
   })
 }
 
@@ -12540,6 +12787,14 @@ function ensureUploadedDocuments (sessionData) {
     sessionData.uploadedDocuments = []
   }
 
+  // Draft notifications opened from the dashboard come with documents that
+  // have no id, which broke their Remove links. Give each one an id.
+  sessionData.uploadedDocuments.forEach((document, index) => {
+    if (document && !document.id) {
+      document.id = `saved-document-${index + 1}`
+    }
+  })
+
   return sessionData.uploadedDocuments
 }
 
@@ -13287,6 +13542,8 @@ router.get('/reason-for-import', (req, res) => {
 })
 
 router.get('/', (req, res) => {
+  applyTransporterDesignChoice(req, res)
+
   const queryIndex = req.originalUrl.indexOf('?')
   const queryString = queryIndex === -1 ? '' : req.originalUrl.slice(queryIndex)
 
@@ -13334,25 +13591,74 @@ function readCookie (req, name) {
 }
 
 const ENTRY_TYPES = {
+  // text is the short name used on the dashboards, and with hint is the link
+  // on the "choose" page (/entry/choose). altLinkText and altHint
+  // are the alternative wording on /entry/choose-2, kept as a
+  // separate page so the two can be compared side by side.
   'live-animals': {
     text: 'Live animals',
-    hint: 'Includes livestock, horses, poultry and other birds, pets, bees, reptiles and hatching eggs.'
+    hint: 'Includes livestock, horses, poultry and other birds, pets, bees, reptiles and hatching eggs.',
+    altLinkText: 'Live animals from the EU',
+    altHint: 'Such as livestock, pets, wild animals and zoo animals'
   },
   'germinal-products': {
     text: 'Germinal products',
-    hint: 'Animal semen, ova and embryos.'
+    hint: 'Animal semen, ova and embryos.',
+    altLinkText: 'Germinal products from the EU',
+    altHint: 'Animal semen, ova and embryos'
   },
   'marine-fish': {
     text: 'Wild marine fish',
     hint: 'Wild marine fish, cephalopods and crustaceans.',
+    altLinkText: 'Wild marine fish, cephalopods and crustaceans from any country',
     placeholder: true
   },
   'high-risk-plants': {
     text: 'High-risk plants',
-    placeholder: true,
-    hint: 'Plant products that can carry plant diseases: seed and ware potatoes, wood and bark, and plants for planting.'
+    hint: 'Plant products that can carry plant diseases: seed and ware potatoes, wood and bark, and plants for planting.',
+    altLinkText: 'High-risk plant products from the EU',
+    altHint: 'Seed and ware potatoes, wood and bark, and plants for planting only',
+    placeholder: true
   }
 }
+
+// The "next time you sign in" notice on the choose pages can be hidden for
+// good. The choice is kept in a cookie so it survives signing out.
+const ENTRY_HIDE_NOTICE_COOKIE = 'entry-hide-next-sign-in-notice'
+const ENTRY_CHOOSE_PAGES = ['choose', 'choose-2', 'choose-3', 'choose-4', 'choose-5', 'choose-6']
+
+function getEntryChooseNoticeLocals (req, page) {
+  return {
+    showNextSignInNotice: readCookie(req, ENTRY_HIDE_NOTICE_COOKIE) !== 'yes',
+    hideNextSignInNoticeHref: `${ENTRY_BASE_PATH}/hide-next-sign-in-notice?from=${page}`
+  }
+}
+
+router.get('/hide-next-sign-in-notice', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  const from = ENTRY_CHOOSE_PAGES.includes(req.query.from) ? req.query.from : 'choose'
+
+  res.cookie(ENTRY_HIDE_NOTICE_COOKIE, 'yes', {
+    path: ENTRY_BASE_PATH,
+    sameSite: 'lax',
+    maxAge: 365 * 24 * 60 * 60 * 1000
+  })
+
+  return res.redirect(`${ENTRY_BASE_PATH}/${from}`)
+})
+
+// Commodity type code shown on its own line under each type on the "choose" pages (like
+// CHED-A in IPAFFS). GBN-PP is a placeholder made up for the prototype.
+const ENTRY_TYPE_CODES = {
+  'live-animals': 'GBN-AG',
+  'germinal-products': 'GBN-AG',
+  'high-risk-plants': 'GBN-PP',
+  'marine-fish': 'GBN-FIS'
+}
+
+// Order of the links on the "choose" pages: wild marine fish goes last
+const ENTRY_TYPE_LINK_ORDER = ['live-animals', 'germinal-products', 'high-risk-plants', 'marine-fish']
 
 router.get('/start', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
@@ -13379,9 +13685,110 @@ router.get('/choose', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
 
   return res.render('choose-links', {
-    typeItems: Object.keys(ENTRY_TYPES).map((value) => ({
+    ...getEntryChooseNoticeLocals(req, 'choose'),
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
       text: ENTRY_TYPES[value].text,
       hint: ENTRY_TYPES[value].hint,
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Same page with the alternative link wording, for side-by-side comparison
+router.get('/choose-2', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-2'),
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      text: ENTRY_TYPES[value].altLinkText,
+      hint: ENTRY_TYPES[value].altHint,
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Third wording: "from the EU" and "from any country" move out of the link
+// and into the text underneath it
+const ENTRY_TYPE_WORDING_3 = {
+  'live-animals': {
+    text: 'Live animals',
+    hint: 'From the EU, such as livestock, pets, wild animals and zoo animals'
+  },
+  'germinal-products': {
+    text: 'Germinal products',
+    hint: 'From the EU: animal semen, ova and embryos'
+  },
+  'marine-fish': {
+    text: 'Wild marine fish, cephalopods and crustaceans',
+    hint: 'From any country'
+  },
+  'high-risk-plants': {
+    text: 'High-risk plant products',
+    hint: 'From the EU: seed and ware potatoes, wood and bark, and plants for planting only'
+  }
+}
+
+router.get('/choose-3', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-3'),
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      ...ENTRY_TYPE_WORDING_3[value],
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Fourth version: the same wording as /entry/choose-3, shown as a card for
+// each import type instead of a list of links
+router.get('/choose-4', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-4'),
+    typeLayout: 'cards',
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      ...ENTRY_TYPE_WORDING_3[value],
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Fifth version: the cards from /entry/choose-4 stacked in one column
+router.get('/choose-5', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-5'),
+    typeLayout: 'cards',
+    typeCardsStacked: true,
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      ...ENTRY_TYPE_WORDING_3[value],
+      href: `${ENTRY_BASE_PATH}/go/${value}`
+    }))
+  })
+})
+
+// Sixth version: the stacked cards from /entry/choose-5 with the code
+// right-aligned at the top of each card
+router.get('/choose-6', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  return res.render('choose-links', {
+    ...getEntryChooseNoticeLocals(req, 'choose-6'),
+    typeLayout: 'cards',
+    typeCardsStacked: true,
+    typeCodeRightAligned: true,
+    typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
+      code: ENTRY_TYPE_CODES[value],
+      ...ENTRY_TYPE_WORDING_3[value],
       href: `${ENTRY_BASE_PATH}/go/${value}`
     }))
   })
@@ -14730,10 +15137,38 @@ router.get('/transport-details', (req, res) => {
 router.get('/transporter', (req, res) => {
   ensurePrototypeNotificationReference(req.session.data)
 
+  applyTransporterDesignChoice(req, res)
+
+  const searchQuery = (req.query.search || '').trim()
+  const wantsChange = String(req.query.change || '') === '1'
+
+  if (isTransporterTypeFlow(req, res)) {
+    const sessionData = req.session.data
+    const hasSelection = Boolean(sessionData.transporter && sessionData.transporter.name)
+    // Change goes back to the list the selected transporter came from
+    const listType = normaliseTransporterListType(req.query.type) ||
+      (wantsChange && hasSelection ? normaliseTransporterListType(sessionData.transporter.type) : '')
+    const wantsTypeQuestion = String(req.query['change-type'] || '') === '1'
+
+    if (!listType && (!hasSelection || wantsChange || wantsTypeQuestion)) {
+      req.session.data.errorList = null
+      req.session.data.errors = null
+
+      return renderTransporterTypePage(req, res)
+    }
+
+    return renderTransporterPage(req, res, {
+      searchQuery,
+      transporterListType: listType,
+      showTransporterTable: Boolean(listType),
+      ...(listType ? { backLink: '/transporter?change-type=1' } : {})
+    })
+  }
+
   return renderTransporterPage(req, res, {
-    searchQuery: (req.query.search || '').trim(),
+    searchQuery,
     // The updated versions show the selected transporter as a summary until the user chooses to change it
-    showTransporterTable: String(req.query.change || '') === '1'
+    showTransporterTable: wantsChange
   })
 })
 
@@ -14941,6 +15376,27 @@ router.post('/transporter/add/commercial', (req, res) => {
       })
     }
 
+    // Design release 2.1: commercial transporters can only be added from Northern Ireland
+    const lookupPostcodeEntered = String(req.body.addressPostcode || '').trim()
+
+    if (
+      isTransporterTypeFlow(req, res) &&
+      action === 'find' &&
+      lookupPostcodeEntered &&
+      (!isUkPostcode(lookupPostcodeEntered) || !/^bt/i.test(lookupPostcodeEntered))
+    ) {
+      const text = 'Enter a full Northern Ireland postcode, like BT1 5GS'
+
+      req.session.data.errorList = [{ text, href: '#address-postcode' }]
+      req.session.data.errors = { addressPostcode: { text } }
+
+      return renderTransporterAddCommercialPage(req, res, {
+        lookupStep: 'postcode',
+        lookupPostcode: lookupPostcodeEntered,
+        formValues
+      })
+    }
+
     const postcodeLookupLocals = getAddAddressPostcodeLookupLocals(
       req,
       true,
@@ -15009,6 +15465,109 @@ router.post('/transporter/add/commercial', (req, res) => {
   return res.redirect(redirectTo)
 })
 
+// Transporter redesign: Northern Ireland transporters can be changed or deleted
+router.get('/transporter/:transporterId/edit', (req, res) => {
+  const transporter = getManageableTransporter(req, res)
+
+  if (!transporter) {
+    return res.redirect('/transporter')
+  }
+
+  req.session.data.errorList = null
+  req.session.data.errors = null
+
+  return renderTransporterEditPage(req, res, transporter)
+})
+
+router.post('/transporter/:transporterId/edit', (req, res) => {
+  const transporter = getManageableTransporter(req, res)
+
+  if (!transporter) {
+    return res.redirect('/transporter')
+  }
+
+  const sessionData = req.session.data
+  const form = parseTransporterEditFormBody(req.body)
+  const isPrivate = normaliseTransporterListType(transporter.type) === 'private'
+  const validation = validateTransporterEditForm(form, isPrivate)
+
+  if (validation.errorList.length) {
+    sessionData.errorList = validation.errorList
+    sessionData.errors = validation.errors
+
+    return renderTransporterEditPage(req, res, transporter, { formValues: form })
+  }
+
+  const addressForm = {
+    ...form,
+    postcode: isUkPostcode(form.postcode) ? formatUkPostcode(form.postcode) : form.postcode,
+    country: isPrivate
+      ? ((transporter.details || {}).country || 'United Kingdom')
+      : COMMERCIAL_TRANSPORTER_COUNTRY
+  }
+  const changes = {
+    name: form.name,
+    address: [form.addressLine1, form.addressLine2, form.townOrCity, form.county, addressForm.postcode]
+      .filter(Boolean)
+      .join(', '),
+    approvalNumber: isPrivate ? transporter.approvalNumber : form.authorisationNumber,
+    telephone: form.phone,
+    email: form.email,
+    details: buildTransporterAddressDetails(addressForm)
+  }
+
+  sessionData.transporterEdits = { ...(sessionData.transporterEdits || {}), [transporter.id]: changes }
+  sessionData.errorList = null
+  sessionData.errors = null
+
+  // Keep the notification in step if this is the selected transporter
+  if (sessionData.transporterId === transporter.id) {
+    syncTransporterSession(sessionData, { ...transporter, ...changes })
+  }
+
+  sessionData.transporterSuccessMessage = `${form.name} updated.`
+
+  return res.redirect(getTransporterListPath(transporter))
+})
+
+router.get('/transporter/:transporterId/delete', (req, res) => {
+  const transporter = getManageableTransporter(req, res)
+
+  if (!transporter) {
+    return res.redirect('/transporter')
+  }
+
+  return res.render('transporter-delete', {
+    backLink: getTransporterListPath(transporter),
+    isPrivate: normaliseTransporterListType(transporter.type) === 'private',
+    formAction: `/transporter/${encodeURIComponent(transporter.id)}/delete`,
+    transporter,
+    notificationReference: req.session.data.notificationReference || PROTOTYPE_NOTIFICATION_REFERENCE,
+    data: req.session.data
+  })
+})
+
+router.post('/transporter/:transporterId/delete', (req, res) => {
+  const transporter = getManageableTransporter(req, res)
+
+  if (!transporter) {
+    return res.redirect('/transporter')
+  }
+
+  const sessionData = req.session.data
+
+  sessionData.deletedTransporterIds = [...(sessionData.deletedTransporterIds || []), transporter.id]
+
+  if (sessionData.transporterId === transporter.id) {
+    sessionData.transporterId = null
+    sessionData.transporter = null
+  }
+
+  sessionData.transporterSuccessMessage = `${transporter.name} deleted.`
+
+  return res.redirect(getTransporterListPath(transporter))
+})
+
 router.post('/transporter', (req, res) => {
   ensurePrototypeNotificationReference(req.session.data)
 
@@ -15025,6 +15584,30 @@ router.post('/transporter', (req, res) => {
     req.session.data.errors = null
 
     return res.redirect('/transporter')
+  }
+
+  // Design release 2.1: the type question leads to the list for that type
+  if (
+    isTransporterTypeFlow(req, res) &&
+    req.body.transporterStep === 'type' &&
+    !isJourneySoftSaveAction(getJourneyFormAction(req))
+  ) {
+    const listType = normaliseTransporterListType(req.body.transporterType)
+
+    if (listType) {
+      req.session.data.errorList = null
+      req.session.data.errors = null
+
+      return res.redirect(`/transporter?type=${listType}`)
+    }
+
+    // Templates can leave the transporter blank
+    if (!isCreatingTemplateJourney(req.session.data) && !isEditingTemplateFromReview(req.session.data)) {
+      req.session.data.errorList = [{ text: 'Select a transporter type', href: '#transporter-type' }]
+      req.session.data.errors = { transporterType: { text: 'Select a transporter type' } }
+
+      return renderTransporterTypePage(req, res)
+    }
   }
 
   if (isJourneySoftSaveAction(getJourneyFormAction(req))) {
