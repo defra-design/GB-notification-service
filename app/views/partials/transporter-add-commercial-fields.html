@@ -89,7 +89,7 @@
   {% elif lookupStep == "postcode" %}
     {{ govukInput({
       label: {
-        text: "Enter a UK postcode"
+        text: postcodeLookupLabel or "Enter a UK postcode"
       },
       hint: {
         text: "For example, BT1 5GS"

@@ -101,8 +101,13 @@ Import notification service
 
       {{ govukButton({
         text: "Start design release 2",
-        href: "/design-release-2.1"
+        href: "/design-release-2.1?transporter-design=original"
       }) }}
+
+      <p class="govuk-body">
+        <a class="govuk-link" href="/design-release-2.1?transporter-design=new">Start design release 2 with the transporter redesign</a>
+        (asks for the transporter type first, then shows separate commercial and private lists)
+      </p>
     </div>
 
     <div class="prototype-release-card govuk-!-margin-top-6">
