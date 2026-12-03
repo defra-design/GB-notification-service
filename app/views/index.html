@@ -26,6 +26,7 @@ Import notification service
   round1Germinals: "26 November 2026",
   signInToDashboard: "2 December 2026",
   transporterRedesign: "2 December 2026",
+  crossJourneyDashboard: "3 December 2026",
   round1LiveAnimals: "17 November 2026",
   designRelease1: "25 November 2026"
 } %}
@@ -109,6 +110,12 @@ Import notification service
           status: experimentalStatus
         },
         {
+          title: { text: "Cross-journey dashboard" },
+          hint: { html: versionHint("Design release 2 with one dashboard across all import types: summary cards for each type, a Messages link and a Summary section on each type's dashboard.", lastUpdated.crossJourneyDashboard) },
+          href: "/cross-journey",
+          status: experimentalStatus
+        },
+        {
           title: { text: "Design release 2 with the transporter redesign" },
           hint: { html: versionHint("Design release 2, but asks for the transporter type first, then shows separate commercial and private lists.", lastUpdated.transporterRedesign) },
           href: "/design-release-2.1?transporter-design=new",
@@ -151,6 +158,14 @@ Import notification service
         <li>Dashboards with a "Change import type" button, and "Manage account" and "Sign out" in the navigation</li>
         <li>Placeholder dashboards for wild marine fish and high-risk plants</li>
         <li>Nothing shared with the other versions</li>
+      </ul>
+
+      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Cross-journey dashboard</h3>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>The home page Design release 2 had until 23 November 2026</li>
+        <li>One dashboard across live animals, germinal products and plants, with "Action needed", "Status updates" and "Inspection required" cards</li>
+        <li>A Messages link, and a Summary section on each type's dashboard</li>
+        <li>Everything else as in Design release 2, with its own saved data</li>
       </ul>
 
       <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Design release 2</h3>

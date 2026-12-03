@@ -440,6 +440,7 @@ function resetNotificationJourneySession (sessionData) {
   const testing3Session = sessionData._testing3
   const testing4Session = sessionData._testing4
   const entrySession = sessionData._entry
+  const crossJourneySession = sessionData._crossJourney
 
   Object.keys(sessionData).forEach((key) => {
     delete sessionData[key]
@@ -491,6 +492,10 @@ function resetNotificationJourneySession (sessionData) {
 
   if (entrySession && typeof entrySession === 'object') {
     sessionData._entry = entrySession
+  }
+
+  if (crossJourneySession && typeof crossJourneySession === 'object') {
+    sessionData._crossJourney = crossJourneySession
   }
 }
 
@@ -7052,11 +7057,13 @@ function loadNotificationIntoTemplateSession (sessionData, sourceSnapshot, backL
     '_isTesting3Version',
     '_isTesting4Version',
     '_isEntryVersion',
+    '_isCrossJourneyVersion',
     '_testing',
     '_testing2',
     '_testing3',
     '_testing4',
     '_entry',
+    '_crossJourney',
     'addressBookAddedAddresses',
     'amendingFrom',
     'amendOriginalSnapshot',
@@ -7125,11 +7132,13 @@ function loadDraftSnapshotIntoSession (sessionData, snapshot) {
     '_isTesting3Version',
     '_isTesting4Version',
     '_isEntryVersion',
+    '_isCrossJourneyVersion',
     '_designRelease21',
     '_testing2',
     '_testing3',
     '_testing4',
     '_entry',
+    '_crossJourney',
     'deletedNotificationReferences',
     'draftNotifications',
     'submittedNotifications',
@@ -7268,6 +7277,10 @@ function renderReviewNotificationPage (req, res, options = {}) {
 
   if (req.session.data._isEntryVersion) {
     sessionData = { ...sessionData, _isEntryVersion: true }
+  }
+
+  if (req.session.data._isCrossJourneyVersion) {
+    sessionData = { ...sessionData, _isCrossJourneyVersion: true }
   }
 
   if (isTesting3SessionData(req.session.data)) {
@@ -8319,11 +8332,13 @@ function getComparableNotificationSnapshot (sessionData) {
     '_isTesting3Version',
     '_isTesting4Version',
     '_isEntryVersion',
+    '_isCrossJourneyVersion',
     '_testing',
     '_testing2',
     '_testing3',
     '_testing4',
     '_entry',
+    '_crossJourney',
     'addressBookAddedAddresses',
     'amendingFrom',
     'amendOriginalSnapshot',
@@ -8467,6 +8482,10 @@ function getDesignReleaseBasePath (sessionData = {}) {
 
   if (sessionData._isEntryVersion) {
     return '/entry'
+  }
+
+  if (sessionData._isCrossJourneyVersion) {
+    return '/cross-journey'
   }
 
   if (sessionData._isTesting4Version) {
@@ -9818,6 +9837,7 @@ function buildTemplateReviewSessionData (template, requestSession = {}) {
     _isTesting3Version: requestSession._isTesting3Version,
     _isTesting4Version: requestSession._isTesting4Version,
     _isEntryVersion: requestSession._isEntryVersion,
+    _isCrossJourneyVersion: requestSession._isCrossJourneyVersion,
     isCreatingTemplate: true
   }
 
@@ -10690,6 +10710,26 @@ function isDesignRelease21TemplateCreate (sessionData) {
   return isDesignRelease21SessionData(sessionData) && isCreatingTemplateJourney(sessionData)
 }
 
+// The import type a new template belongs to, where the version already knows
+// it: the chosen type in Sign-in to dashboard, live animals in Round 2 (Live
+// animals) and germinal products in Round 1 (Germinals). Design release 2 has
+// one Templates page for both types, so it still asks.
+function getTemplateNotificationTypeFromVersion (req, res) {
+  if (res.locals.isEntryVersion) {
+    return normaliseNotificationType(res.locals.entryType) || null
+  }
+
+  if (isTesting4SessionData(req.session.data)) {
+    return 'germinal-products'
+  }
+
+  if (isTesting3SessionData(req.session.data)) {
+    return 'live-animals'
+  }
+
+  return null
+}
+
 function renderCreateTemplatePage (req, res) {
   if (!isDesignRelease2SessionData(req.session.data)) {
     return res.redirect('/')
@@ -10698,8 +10738,20 @@ function renderCreateTemplatePage (req, res) {
   const isDr21 = isDesignRelease21SessionData(req.session.data)
 
   if (isDr21 && String(req.query.new || '') === '1') {
+    const knownType = getTemplateNotificationTypeFromVersion(req, res)
+
     resetNotificationJourneySession(req.session.data)
     req.session.data.isCreatingTemplate = true
+
+    // Templates are created inside one import type, so the "what are you
+    // importing" question is skipped when the version already knows the type
+    if (knownType) {
+      req.session.data.notificationType = knownType
+      req.session.data.notificationStatus = 'Draft'
+      req.session.data.templateTypeKnownFromVersion = true
+      return res.redirect('/templates/create')
+    }
+
     return res.redirect('/notification-type')
   }
 
@@ -10722,7 +10774,9 @@ function renderCreateTemplatePage (req, res) {
     makingTemplateFromNotification,
     cancelHref: makingTemplateFromNotification ? '/notifications/make-template/cancel' : null,
     backLink: req.session.data.makeTemplateBackLink ||
-      (isDr21 && getNotificationType(req.session.data) ? '/notification-type' : '/templates')
+      (isDr21 && getNotificationType(req.session.data) && !req.session.data.templateTypeKnownFromVersion
+        ? '/notification-type'
+        : '/templates')
   })
 }
 
@@ -16123,6 +16177,7 @@ const { mountTesting3Version } = require('./lib/testing3-version')
 const { mountTesting4Version } = require('./lib/testing4-version')
 const { mountDesignRelease21Version } = require('./lib/design-release-2.1-version')
 const { mountEntryVersion } = require('./lib/entry-version')
+const { mountCrossJourneyVersion } = require('./lib/cross-journey-version')
 
 // Mount the longer /testing* paths before /testing so Express does not treat them as that route
 mountTesting4Version(govukPrototypeKit, router)
@@ -16130,3 +16185,4 @@ mountTesting3Version(govukPrototypeKit, router)
 mountTestingVersion(govukPrototypeKit, router)
 mountDesignRelease21Version(govukPrototypeKit, router)
 mountEntryVersion(govukPrototypeKit, router)
+mountCrossJourneyVersion(govukPrototypeKit, router)

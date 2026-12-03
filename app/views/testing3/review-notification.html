@@ -43,10 +43,10 @@
 
     {% if pageHeader %}
       <section class="app-dr2-import-reference-section" aria-labelledby="import-reference-numbers-heading">
-        <h2 class="app-dr2-import-reference-section__title" id="import-reference-numbers-heading">Import reference numbers</h2>
+        <h2 class="app-dr2-import-reference-section__title" id="import-reference-numbers-heading">Import reference number</h2>
 
         {{ govukWarningText({
-          text: "You must use the correct reference and code on the customs declaration or your consignment will be delayed.",
+          text: "You must use the correct reference on the customs declaration or your consignment will be delayed.",
           iconFallbackText: "Warning",
           classes: "app-dr2-import-reference-section__warning"
         }) }}
@@ -55,15 +55,11 @@
           <div class="app-dr2-import-reference-section__row">
             <p class="app-dr2-import-reference-section__key">Notification reference</p>
             <p class="app-dr2-import-reference-section__value">{{ pageHeader.reference or notificationReference }}</p>
-            <button class="govuk-button govuk-button--secondary app-dr2-import-reference-section__copy-button" type="button" data-copy-text="{{ pageHeader.reference or notificationReference }}">Copy</button>
-          </div>
-
-          <div class="app-dr2-import-reference-section__row">
-            <p class="app-dr2-import-reference-section__key">Customs document code</p>
-            <p class="app-dr2-import-reference-section__value">C640</p>
-            <button class="govuk-button govuk-button--secondary app-dr2-import-reference-section__copy-button" type="button" data-copy-text="C640">Copy</button>
+            <button class="govuk-button govuk-button--secondary app-dr2-import-reference-section__copy-button" type="button" data-copy-text="{{ pageHeader.reference or notificationReference }}" data-copy-name="Notification reference" hidden><span data-copy-button-text>Copy</span><span class="govuk-visually-hidden"> notification reference</span></button>
           </div>
         </div>
+        {# Announces "copied" to screen readers. Filled in by copy-text-button.js #}
+        <div class="govuk-visually-hidden" role="status" aria-live="polite" data-copy-status></div>
       </section>
     {% endif %}
 

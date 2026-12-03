@@ -10235,3 +10235,13 @@ body.app-dr2-amend-modal-open {
   font-size: 1rem;
   line-height: 1.25;
 }
+
+// Copy buttons stay hidden until copy-text-button.js shows them. The fixed
+// minimum width stops the row shifting when the label changes to "Copied".
+.app-dr2-import-reference-section__copy-button[hidden] {
+  display: none;
+}
+
+.app-dr2-import-reference-section__copy-button {
+  min-width: 84px;
+}
