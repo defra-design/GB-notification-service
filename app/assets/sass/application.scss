@@ -10201,3 +10201,37 @@ body.app-dr2-amend-modal-open {
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+// Prototype index page: keep each status tag ("In design") on one line
+.app-prototype-versions .govuk-task-list__status {
+  max-width: none;
+  white-space: nowrap;
+}
+
+// Prototype index page: links to related pages inside a version's row. They
+// sit above the row's own click area so each one can be selected.
+.app-prototype-versions__sub-heading {
+  display: block;
+  margin-top: 10px;
+}
+
+.app-prototype-versions__sub-list {
+  margin: 5px 0 0;
+  padding-left: 15px;
+  border-left: 4px solid #b1b4b6;
+  font-size: 1rem;
+  line-height: 1.25;
+
+  a {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+// Prototype index page: "Last updated" line under each version's description
+.app-prototype-versions__updated {
+  display: block;
+  margin-top: 2px;
+  font-size: 1rem;
+  line-height: 1.25;
+}

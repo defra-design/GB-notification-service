@@ -1,8 +1,7 @@
 {% extends "layouts/main.html" %}
 
-{% from "govuk/components/button/macro.njk" import govukButton %}
 {% from "govuk/components/details/macro.njk" import govukDetails %}
-{% from "govuk/components/tag/macro.njk" import govukTag %}
+{% from "govuk/components/task-list/macro.njk" import govukTaskList %}
 
 {% set pageName="Home" %}
 {% set useServiceNavigation = false %}
@@ -11,254 +10,194 @@
 Import notification service
 {% endblock %}
 
+{# The versions are shown with the GOV.UK task list component: a link, a line
+   of description and a status tag for each, which fits more on the screen
+   than a card for each version. Newest first. #}
+{% set inDesignStatus = { tag: { text: "In design", classes: "govuk-tag--purple" } } %}
+{% set experimentalStatus = { tag: { text: "Experimental", classes: "govuk-tag--blue" } } %}
+{% set testingStatus = { tag: { text: "Testing", classes: "govuk-tag--yellow" } } %}
+{% set testedStatus = { tag: { text: "Tested", classes: "govuk-tag--green" } } %}
+
+{# When each version's own pages last changed. Update the date here when a
+   version is changed. #}
+{% set lastUpdated = {
+  designRelease2: "2 December 2026",
+  round2LiveAnimals: "26 November 2026",
+  round1Germinals: "26 November 2026",
+  signInToDashboard: "2 December 2026",
+  transporterRedesign: "2 December 2026",
+  round1LiveAnimals: "17 November 2026",
+  designRelease1: "25 November 2026"
+} %}
+
+{% macro versionHint(text, updated) %}{{ text }}<span class="app-prototype-versions__updated">Last updated: {{ updated }}</span>{% endmacro %}
+
 {% block content %}
 
 <div class="govuk-grid-row">
-  <div class="govuk-grid-column-two-thirds prototype-page-header">
-    <span class="govuk-caption-xl">Prototypes</span>
-    <h1 class="govuk-heading-xl">
-      Import notification service
-    </h1>
-    <p class="govuk-body-l">
-      Choose a version of the prototype. Each one has its own journey, dashboard and saved data. They all share one address book.
-    </p>
-  </div>
-</div>
-
-<div class="govuk-grid-row govuk-!-margin-top-6">
   <div class="govuk-grid-column-two-thirds">
-    <h2 class="govuk-heading-l">
-      Latest designs
-    </h2>
+    <span class="govuk-caption-l">Prototypes</span>
+    <h1 class="govuk-heading-l">Import notification service</h1>
 
-    <div class="prototype-release-card">
-      {{ govukTag({
-        text: "In design",
-        classes: "govuk-tag--purple"
+    <p class="govuk-body">
+      Choose a version of the prototype. Each one has its own journey, dashboard and saved data.
+    </p>
+
+    <h2 class="govuk-heading-m govuk-!-margin-bottom-1">Latest design</h2>
+
+    {{ govukTaskList({
+      idPrefix: "latest-design",
+      classes: "app-prototype-versions",
+      items: [
+        {
+          title: { text: "Design release 2" },
+          hint: { html: versionHint("The current design for live animals and germinal products, with a dashboard, templates and an address book.", lastUpdated.designRelease2) },
+          href: "/design-release-2.1?transporter-design=original",
+          status: inDesignStatus
+        }
+      ]
+    }) }}
+
+    <h2 class="govuk-heading-m govuk-!-margin-bottom-1">Testing</h2>
+
+    {{ govukTaskList({
+      idPrefix: "testing-versions",
+      classes: "app-prototype-versions",
+      items: [
+        {
+          title: { text: "Round 2 (Live animals)" },
+          hint: { html: versionHint("For the second round of research on live animals. A copy of Design release 2.", lastUpdated.round2LiveAnimals) },
+          href: "/testing3",
+          status: testingStatus
+        },
+        {
+          title: { text: "Round 1 (Germinals)" },
+          hint: { html: versionHint("For research on germinal products: semen, embryos and ova.", lastUpdated.round1Germinals) },
+          href: "/testing4",
+          status: testingStatus
+        }
+      ]
+    }) }}
+
+    {# The layouts of the "choose import type" page belong to the Sign-in to
+       dashboard version, so their links sit inside that version's row #}
+    {% set signInToDashboardHintHtml %}
+      From the start page and sign-in to a dashboard for each import type.
+      <span class="app-prototype-versions__updated">Last updated: {{ lastUpdated.signInToDashboard }}</span>
+      <span class="app-prototype-versions__sub-heading">Its "choose import type" page has 6 layouts to compare:</span>
+      <ul class="govuk-list app-prototype-versions__sub-list">
+        <li><a class="govuk-link" href="/entry/choose">1. List, short names</a> (used in the journey)</li>
+        <li><a class="govuk-link" href="/entry/choose-2">2. List, origin in the link</a></li>
+        <li><a class="govuk-link" href="/entry/choose-3">3. List, origin in the description</a></li>
+        <li><a class="govuk-link" href="/entry/choose-4">4. Cards, two by two</a></li>
+        <li><a class="govuk-link" href="/entry/choose-5">5. Cards, stacked</a></li>
+        <li><a class="govuk-link" href="/entry/choose-6">6. Cards, stacked, code on the right</a></li>
+      </ul>
+    {% endset %}
+
+    <h2 class="govuk-heading-m govuk-!-margin-bottom-1">Experimental versions</h2>
+    <p class="govuk-body govuk-!-margin-bottom-1">Ideas being explored. They may change or be dropped.</p>
+
+    {{ govukTaskList({
+      idPrefix: "experimental-versions",
+      classes: "app-prototype-versions",
+      items: [
+        {
+          title: { text: "Sign-in to dashboard" },
+          hint: { html: signInToDashboardHintHtml },
+          href: "/entry/start",
+          status: experimentalStatus
+        },
+        {
+          title: { text: "Design release 2 with the transporter redesign" },
+          hint: { html: versionHint("Design release 2, but asks for the transporter type first, then shows separate commercial and private lists.", lastUpdated.transporterRedesign) },
+          href: "/design-release-2.1?transporter-design=new",
+          status: experimentalStatus
+        }
+      ]
+    }) }}
+
+    {% set olderVersionsHtml %}
+      {{ govukTaskList({
+        idPrefix: "older-versions",
+        classes: "app-prototype-versions govuk-!-margin-bottom-0",
+        items: [
+          {
+            title: { text: "Round 1 (Live animals)" },
+            hint: { html: versionHint("Tested in the first round of research on live animals. Uses CHEDA reference numbers and a dashboard that looks like IPAFFS.", lastUpdated.round1LiveAnimals) },
+            href: "/testing",
+            status: testedStatus
+          },
+          {
+            title: { text: "Design release 1" },
+            hint: { html: versionHint("The first notification journey for live animals. The later versions are built on this one.", lastUpdated.designRelease1) },
+            href: "/create-notification",
+            status: inDesignStatus
+          }
+        ]
       }) }}
+    {% endset %}
 
-      <h2 class="govuk-heading-l">
-        Design release 1
-      </h2>
+    {{ govukDetails({
+      summaryText: "Older versions",
+      html: olderVersionsHtml
+    }) }}
 
-      <h3 class="govuk-heading-m">
-        The first notification journey
-      </h3>
+    {% set versionContentsHtml %}
+      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Sign-in to dashboard</h3>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>A start page and a sign-in step</li>
+        <li>A page for choosing live animals, germinal products, high-risk plants or wild marine fish, in several layouts to compare</li>
+        <li>Dashboards with a "Change import type" button, and "Manage account" and "Sign out" in the navigation</li>
+        <li>Placeholder dashboards for wild marine fish and high-risk plants</li>
+        <li>Nothing shared with the other versions</li>
+      </ul>
 
-      <p class="govuk-body">
-        The original journey for telling us about an import of live animals, from starting a notification to submitting it. The later versions are built on this one.
-      </p>
+      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Design release 2</h3>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>Journeys for live animals and for germinal products</li>
+        <li>Dashboard with Submitted, Draft and Amend, and Past tabs</li>
+        <li>Identification details that change with the commodity</li>
+        <li>Templates you can create, edit and reuse</li>
+        <li>Address book showing what each address can be used for</li>
+        <li>Amending a notification after it has been submitted</li>
+      </ul>
 
-      {{ govukDetails({
-        summaryText: "What this version includes",
-        html: '
-          <ul class="govuk-list govuk-list--bullet">
-            <li>Origin, commodity and reason for import</li>
-            <li>Consignment, animal and arrival details</li>
-            <li>Documents and consignment addresses</li>
-            <li>Review, declaration and submission</li>
-          </ul>
-        '
-      }) }}
+      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Round 2 (Live animals)</h3>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>Dashboard of live animal notifications</li>
+        <li>Example templates for live animals</li>
+        <li>The same journey and features as Design release 2</li>
+        <li>Some content written only for the live animals journey</li>
+      </ul>
 
-      {{ govukButton({
-        text: "Start design release 1",
-        href: "/create-notification"
-      }) }}
-    </div>
+      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Round 1 (Germinals)</h3>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>Dashboard of germinal product notifications</li>
+        <li>Example templates for germinal products</li>
+        <li>The same journey and features as Round 2 (Live animals)</li>
+      </ul>
 
-    <div class="prototype-release-card govuk-!-margin-top-6">
-      {{ govukTag({
-        text: "In design",
-        classes: "govuk-tag--purple"
-      }) }}
+      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Round 1 (Live animals)</h3>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>Live animals journey from starting a notification to submitting it</li>
+        <li>CHEDA reference numbers</li>
+        <li>Dashboard in the style of IPAFFS</li>
+      </ul>
 
-      <h2 class="govuk-heading-l">
-        Design release 2
-      </h2>
+      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Design release 1</h3>
+      <ul class="govuk-list govuk-list--bullet govuk-!-margin-bottom-0">
+        <li>Origin, commodity and reason for import</li>
+        <li>Consignment, animal and arrival details</li>
+        <li>Documents and consignment addresses</li>
+        <li>Review, declaration and submission</li>
+      </ul>
+    {% endset %}
 
-      <h3 class="govuk-heading-m">
-        The current design
-      </h3>
-
-      <p class="govuk-body">
-        The latest design for importing live animals and germinal products. It adds a dashboard, templates and an address book to the first journey, and has the newest changes.
-      </p>
-
-      {{ govukDetails({
-        summaryText: "What this version includes",
-        html: '
-          <ul class="govuk-list govuk-list--bullet">
-            <li>Journeys for live animals and for germinal products</li>
-            <li>Dashboard with Submitted, Draft and Amend, and Past tabs</li>
-            <li>Identification details that change with the commodity</li>
-            <li>Templates you can create, edit and reuse</li>
-            <li>Address book showing what each address can be used for</li>
-            <li>Amending a notification after it has been submitted</li>
-          </ul>
-        '
-      }) }}
-
-      {{ govukButton({
-        text: "Start design release 2",
-        href: "/design-release-2.1?transporter-design=original"
-      }) }}
-
-      <p class="govuk-body">
-        <a class="govuk-link" href="/design-release-2.1?transporter-design=new">Start design release 2 with the transporter redesign</a>
-        (asks for the transporter type first, then shows separate commercial and private lists)
-      </p>
-    </div>
-
-    <div class="prototype-release-card govuk-!-margin-top-6">
-      {{ govukTag({
-        text: "In design",
-        classes: "govuk-tag--purple"
-      }) }}
-
-      <h2 class="govuk-heading-l">
-        Sign-in to dashboard
-      </h2>
-
-      <h3 class="govuk-heading-m">
-        From sign-in to a dashboard for each notification type
-      </h3>
-
-      <p class="govuk-body">
-        After signing in, the user sees a link to each notification type and goes to the dashboard for the one they choose. There is no page across all the types. It is a separate copy of Design release 2, with its own journey, dashboards, address book and saved data.
-      </p>
-
-      {{ govukDetails({
-        summaryText: "What this version includes",
-        html: '
-          <ul class="govuk-list govuk-list--bullet">
-            <li>A start page and a choice of sign-in</li>
-            <li>A page of links to live animals, germinal products, wild marine fish and high-risk plants, with Manage account</li>
-            <li>Dashboards with a "Change import type" link under the heading, and "Sign out" in the navigation</li>
-            <li>Placeholder dashboards for wild marine fish and high-risk plants</li>
-            <li>Nothing shared with the other versions</li>
-          </ul>
-        '
-      }) }}
-
-      {{ govukButton({
-        text: "Start sign-in to dashboard",
-        href: "/entry/start"
-      }) }}
-    </div>
-
-    <h2 class="govuk-heading-l govuk-!-margin-top-9">
-      Testing prototypes
-    </h2>
-
-    <div class="prototype-release-card">
-      {{ govukTag({
-        text: "Tested",
-        classes: "govuk-tag--green"
-      }) }}
-
-      <h2 class="govuk-heading-l">
-        Round 1 (Live animals)
-      </h2>
-
-      <h3 class="govuk-heading-m">
-        First round of research on live animals
-      </h3>
-
-      <p class="govuk-body">
-        The version tested with users in the first round of research on importing live animals. It uses CHEDA reference numbers and a dashboard that looks like IPAFFS.
-      </p>
-
-      {{ govukDetails({
-        summaryText: "What this version includes",
-        html: '
-          <ul class="govuk-list govuk-list--bullet">
-            <li>Live animals journey from starting a notification to submitting it</li>
-            <li>CHEDA reference numbers</li>
-            <li>Dashboard in the style of IPAFFS</li>
-            <li>Its own dashboard and saved data</li>
-          </ul>
-        '
-      }) }}
-
-      {{ govukButton({
-        text: "Start round 1 (live animals)",
-        href: "/testing"
-      }) }}
-    </div>
-
-    <div class="prototype-release-card govuk-!-margin-top-6">
-      {{ govukTag({
-        text: "Testing",
-        classes: "govuk-tag--yellow"
-      }) }}
-
-      <h2 class="govuk-heading-l">
-        Round 1 (Germinals)
-      </h2>
-
-      <h3 class="govuk-heading-m">
-        Research on germinal products
-      </h3>
-
-      <p class="govuk-body">
-        For research on importing germinal products: semen, embryos and ova. It works the same way as Round 2 (Live animals), but its dashboard and example templates are for germinal products.
-      </p>
-
-      {{ govukDetails({
-        summaryText: "What this version includes",
-        html: '
-          <ul class="govuk-list govuk-list--bullet">
-            <li>Dashboard of germinal product notifications</li>
-            <li>Example templates for germinal products</li>
-            <li>The same journey and features as Round 2 (Live animals)</li>
-            <li>Its own dashboard and saved data</li>
-          </ul>
-        '
-      }) }}
-
-      {{ govukButton({
-        text: "Start round 1 (germinals)",
-        href: "/testing4"
-      }) }}
-    </div>
-
-    <div class="prototype-release-card govuk-!-margin-top-6">
-      {{ govukTag({
-        text: "Testing",
-        classes: "govuk-tag--yellow"
-      }) }}
-
-      <h2 class="govuk-heading-l">
-        Round 2 (Live animals)
-      </h2>
-
-      <h3 class="govuk-heading-m">
-        Second round of research on live animals
-      </h3>
-
-      <p class="govuk-body">
-        For the second round of research on importing live animals. It is a copy of Design release 2, so changes can be tried with users without affecting the design version.
-      </p>
-
-      {{ govukDetails({
-        summaryText: "What this version includes",
-        html: '
-          <ul class="govuk-list govuk-list--bullet">
-            <li>Dashboard of live animal notifications</li>
-            <li>Example templates for live animals</li>
-            <li>The same journey and features as Design release 2</li>
-            <li>Some content written only for the live animals journey</li>
-            <li>Its own dashboard and saved data</li>
-          </ul>
-        '
-      }) }}
-
-      {{ govukButton({
-        text: "Start round 2 (live animals)",
-        href: "/testing3"
-      }) }}
-    </div>
+    {{ govukDetails({
+      summaryText: "What each version includes",
+      html: versionContentsHtml
+    }) }}
   </div>
 </div>
 

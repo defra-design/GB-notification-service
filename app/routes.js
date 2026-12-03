@@ -13541,7 +13541,34 @@ router.get('/reason-for-import', (req, res) => {
   return renderReasonForImportPage(req, res)
 })
 
+// True when someone arrives at the prototype from outside it: a typed or
+// shared address, a bookmark, or straight after the password page. Links and
+// redirects inside the prototype carry a referrer from one of its own pages.
+function isArrivingFromOutsidePrototype (req) {
+  const referrer = req.get('referer') || ''
+
+  if (!referrer) {
+    return true
+  }
+
+  try {
+    const referrerUrl = new URL(referrer)
+
+    // Compare names only: the kit's dev server passes requests on to another port
+    return referrerUrl.hostname !== req.hostname ||
+      referrerUrl.pathname.startsWith('/manage-prototype')
+  } catch (error) {
+    return true
+  }
+}
+
 router.get('/', (req, res) => {
+  // People entering the prototype land on the index page, which lists every
+  // version. Inside Design release 1 the same address is still its dashboard.
+  if (!res.locals.journeyBasePath && isArrivingFromOutsidePrototype(req)) {
+    return res.redirect('/index')
+  }
+
   applyTransporterDesignChoice(req, res)
 
   const queryIndex = req.originalUrl.indexOf('?')
