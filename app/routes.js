@@ -14176,6 +14176,37 @@ router.get('/dashboard', (req, res) => {
   return res.redirect(queryString ? `/?${queryString}` : '/')
 })
 
+// Shortcut into the transporter redesign from the prototype index page: opens
+// an example notification on its overview page, complete apart from the
+// transporter, with the redesign switched on, so the task is one click away.
+const TRANSPORTER_REDESIGN_EXAMPLE_REFERENCE = 'GBN-AG-26-7K8M2S'
+
+router.get('/transporter-redesign-start', (req, res, next) => {
+  if (res.locals.journeyBasePath !== TRANSPORTER_TYPE_FLOW_BASE) {
+    return next()
+  }
+
+  const metadata = getDashboardNotificationMetadata(req.session.data, TRANSPORTER_REDESIGN_EXAMPLE_REFERENCE)
+
+  if (!metadata) {
+    req.session.data.transporterDesign = 'new'
+    return res.redirect('/')
+  }
+
+  loadDraftSnapshotIntoSession(
+    req.session.data,
+    metadata.snapshot || buildDashboardNotificationSnapshot(metadata)
+  )
+  // Loading a draft clears everything else, so choose the design afterwards
+  req.session.data.transporterDesign = 'new'
+  // Start with no transporter chosen, so the redesign opens on its first
+  // question (the transporter type)
+  req.session.data.transporterId = null
+  req.session.data.transporter = null
+
+  return res.redirect('/notification-hub')
+})
+
 router.get('/notification-hub', (req, res) => {
   return renderNotificationHubPage(req, res)
 })
