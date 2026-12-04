@@ -9287,8 +9287,23 @@ function buildTemplateFromSession (sessionData) {
       meansOfTransport: sessionData.meansOfTransport || null,
       transportIdentification: sessionData.transportIdentification || null,
       transportDocumentReference: sessionData.transportDocumentReference || null,
+      // Answers that used to be dropped when a template was saved
+      transitCountries: Array.isArray(sessionData.transitCountries)
+        ? [...sessionData.transitCountries]
+        : [],
+      transhipmentDestinationCountry: sessionData.transhipmentDestinationCountry || null,
+      transitDestinationCountry: sessionData.transitDestinationCountry || null,
+      transitExitBorderControlPost: sessionData.transitExitBorderControlPost || null,
+      temporaryAdmissionExitDate: sessionData.temporaryAdmissionExitDate || null,
+      temporaryAdmissionPortOfExit: sessionData.temporaryAdmissionPortOfExit || null,
+      permanentAddress: cloneCarriedOverValue(sessionData.permanentAddress) || null,
+      permanentAddressId: sessionData.permanentAddressId || null,
+      permanentAddressSameAsDestination: sessionData.permanentAddressSameAsDestination || null,
+      permanentAddressSummary: cloneCarriedOverValue(sessionData.permanentAddressSummary) || null,
+      permanentAnimalAddresses: cloneCarriedOverValue(sessionData.permanentAnimalAddresses) || {},
       transporter: transporter
         ? {
+            id: transporter.id || sessionData.transporterId || null,
             name: transporter.name || null,
             address: transporter.address || null,
             country: getTransporterCountryLabel(sessionData) || null,
@@ -9645,11 +9660,48 @@ function seedNotificationSessionFromTemplate (sessionData, template) {
   sessionData.transportIdentification = review.transportIdentification || null
   sessionData.transportDocumentReference = review.transportDocumentReference || null
   sessionData.arrivalDateAtPort = review.arrivalDateAtPort || null
-  sessionData.transitCountries = Array.isArray(review.transitCountries) ? review.transitCountries : []
+  sessionData.transitCountries = Array.isArray(review.transitCountries) ? [...review.transitCountries] : []
+
+  // The extra questions under "Main import reason" only apply to their reason
+  sessionData.transhipmentDestinationCountry = review.reasonForImport === 'Transhipment or onward travel'
+    ? (review.transhipmentDestinationCountry || null)
+    : null
+  sessionData.transitDestinationCountry = review.reasonForImport === 'Transit'
+    ? (review.transitDestinationCountry || null)
+    : null
+  sessionData.transitExitBorderControlPost = review.reasonForImport === 'Transit'
+    ? (review.transitExitBorderControlPost || null)
+    : null
+  sessionData.temporaryAdmissionExitDate = review.reasonForImport === 'Temporary admission horses'
+    ? (review.temporaryAdmissionExitDate || null)
+    : null
+  sessionData.temporaryAdmissionPortOfExit = review.reasonForImport === 'Temporary admission horses'
+    ? (review.temporaryAdmissionPortOfExit || null)
+    : null
+
+  if (review.permanentAddress) {
+    sessionData.permanentAddress = cloneCarriedOverValue(review.permanentAddress)
+  }
+  if (review.permanentAddressId) {
+    sessionData.permanentAddressId = review.permanentAddressId
+  }
+  if (review.permanentAddressSameAsDestination) {
+    sessionData.permanentAddressSameAsDestination = review.permanentAddressSameAsDestination
+  }
+  if (review.permanentAddressSummary) {
+    sessionData.permanentAddressSummary = cloneCarriedOverValue(review.permanentAddressSummary)
+  }
+  if (review.permanentAnimalAddresses && Object.keys(review.permanentAnimalAddresses).length) {
+    sessionData.permanentAnimalAddresses = cloneCarriedOverValue(review.permanentAnimalAddresses)
+  }
 
   if (review.transporter) {
     const transporterAddress = review.transporter.address
+    if (review.transporter.id) {
+      sessionData.transporterId = review.transporter.id
+    }
     sessionData.transporter = {
+      ...(review.transporter.id ? { id: review.transporter.id } : {}),
       name: review.transporter.name || null,
       address: Array.isArray(transporterAddress)
         ? transporterAddress.join(', ')
