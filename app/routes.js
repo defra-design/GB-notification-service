@@ -14011,9 +14011,19 @@ router.get('/templates/:templateId/use', (req, res) => {
     return res.redirect('/templates')
   }
 
+  // Using a template is about checking what it filled in, so the new
+  // notification opens on its review page, where blank and incomplete answers
+  // show up. Worked out before the reset below, which clears the version from
+  // the session.
+  const opensOnReview = isDesignRelease21SessionData(req.session.data)
+
   resetNotificationJourneySession(req.session.data)
   seedNotificationSessionFromTemplate(req.session.data, template)
   persistDraftNotification(req.session.data)
+
+  if (opensOnReview) {
+    return res.redirect('/review-notification')
+  }
 
   return res.redirect('/notification-hub')
 })
