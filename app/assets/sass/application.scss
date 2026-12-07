@@ -5608,6 +5608,35 @@ button.govuk-link.app-govuk-body-link--small {
     background: transparent;
   }
 
+  &__search--standalone {
+    margin-bottom: 30px;
+  }
+
+  &__search-summary {
+    margin: -15px 0 30px;
+  }
+
+  &__search-clear {
+    margin-left: 10px;
+  }
+
+  &__panel-filter {
+    margin-bottom: 20px;
+    padding: 15px 20px;
+    background: #f3f2f1;
+
+    .govuk-form-group {
+      display: flex;
+      gap: 15px;
+      align-items: center;
+      margin-bottom: 0;
+    }
+
+    .govuk-label {
+      margin-bottom: 0;
+    }
+  }
+
   &__filter-details {
     margin: 0;
     background: #f3f2f1;
@@ -5679,6 +5708,11 @@ button.govuk-link.app-govuk-body-link--small {
     font-weight: 700;
     line-height: 24px;
     color: #0b0c0c;
+  }
+
+  &__search-hint {
+    margin-top: -5px;
+    margin-bottom: 10px;
   }
 
   &__search-field {

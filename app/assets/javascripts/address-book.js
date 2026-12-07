@@ -139,6 +139,11 @@ function initAddressBookSearch (root) {
   const defaultRowsHtml = tableBody.innerHTML
   const defaultResultsText = resultsCount.textContent
   const filterForm = document.querySelector('.app-address-book-page__filter')
+  const searchSummary = document.querySelector('[data-address-book-search-summary]')
+  const searchSummaryTotal = document.querySelector('[data-address-book-search-total]')
+  const searchSummaryText = document.querySelector('[data-address-book-search-text]')
+  const searchClear = document.querySelector('[data-address-book-search-clear]')
+  const tabLinks = Array.from(document.querySelectorAll('[data-address-book-tab]'))
 
   function hasActiveFilters () {
     return Boolean(normaliseSearchText(input.value) || (typeSelect && typeSelect.value))
@@ -160,19 +165,67 @@ function initAddressBookSearch (root) {
     return addressTypes.includes(type)
   }
 
+  function addressIsInCategory (address, categoryId) {
+    const categoryIds = Array.isArray(address.categoryIds) && address.categoryIds.length
+      ? address.categoryIds
+      : [address.category].filter(Boolean)
+
+    return categoryIds.includes(categoryId)
+  }
+
+  // Search covers every tab: show the total and how many matches each tab holds.
+  function updateSearchSummary () {
+    if (!searchSummary) {
+      return
+    }
+
+    const query = normaliseSearchText(input.value)
+    const matches = query
+      ? allAddresses.filter((address) => normaliseSearchText(address.searchText).includes(query))
+      : []
+
+    tabLinks.forEach((tab) => {
+      const tabCategory = tab.getAttribute('data-address-book-tab')
+      const count = tab.querySelector('[data-address-book-tab-count]')
+
+      if (count) {
+        count.textContent = query
+          ? ` (${matches.filter((address) => addressIsInCategory(address, tabCategory)).length})`
+          : ''
+      }
+
+      try {
+        const url = new URL(tab.getAttribute('href'), window.location.href)
+
+        if (query) {
+          url.searchParams.set('search', input.value.trim())
+        } else {
+          url.searchParams.delete('search')
+        }
+
+        tab.setAttribute('href', url.pathname + url.search)
+      } catch (error) {}
+    })
+
+    searchSummary.hidden = !query
+
+    if (!query) {
+      return
+    }
+
+    const total = matches.filter((address) => tabLinks.some((tab) => addressIsInCategory(address, tab.getAttribute('data-address-book-tab')))).length
+
+    searchSummaryTotal.textContent = total === 1 ? '1 address' : (total ? `${total} addresses` : 'No addresses')
+    searchSummaryText.textContent = `${total === 1 ? 'matches' : 'match'} "${input.value.trim()}"`
+  }
+
   function getFilteredAddresses () {
     const query = normaliseSearchText(input.value)
     const type = typeSelect ? typeSelect.value : ''
 
     return allAddresses.filter((address) => {
-      if (category) {
-        const categoryIds = Array.isArray(address.categoryIds) && address.categoryIds.length
-          ? address.categoryIds
-          : [address.category].filter(Boolean)
-
-        if (!categoryIds.includes(category)) {
-          return false
-        }
+      if (category && !addressIsInCategory(address, category)) {
+        return false
       }
 
       if (!addressMatchesTypeFilter(address, type)) {
@@ -191,7 +244,9 @@ function initAddressBookSearch (root) {
     tableBody.innerHTML = addresses.map((address) => createAddressBookRow(address, {
       layout: category === 'transporter' ? 'transporter' : 'default'
     })).join('')
-    resultsCount.textContent = buildAddressBookResultsText(addresses.length)
+    resultsCount.textContent = !addresses.length && searchSummary
+      ? 'No matching addresses in this tab'
+      : buildAddressBookResultsText(addresses.length)
 
     if (pagination) {
       pagination.hidden = true
@@ -211,6 +266,8 @@ function initAddressBookSearch (root) {
   }
 
   function applyFilters () {
+    updateSearchSummary()
+
     if (!hasActiveFilters()) {
       restoreDefaultView()
       return
@@ -230,6 +287,15 @@ function initAddressBookSearch (root) {
 
   if (typeSelect) {
     typeSelect.addEventListener('change', applyFilters)
+  }
+
+  if (searchClear) {
+    searchClear.addEventListener('click', (event) => {
+      event.preventDefault()
+      input.value = ''
+      applyFilters()
+      input.focus()
+    })
   }
 
   if (filterForm) {

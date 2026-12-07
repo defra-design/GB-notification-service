@@ -11054,7 +11054,7 @@ function buildAddressBookTypeItems (selectedValue, categoryId = null) {
     return [
       {
         value: '',
-        text: 'Select one',
+        text: 'All types',
         selected: !selectedValue
       },
       {
@@ -11078,7 +11078,8 @@ function buildAddressBookTypeItems (selectedValue, categoryId = null) {
     .filter((option) => !option.value || !allowedTypes || allowedTypes.has(option.value))
     .map((option) => ({
       value: option.value,
-      text: option.text,
+      // Tabbed address book: the dropdown is a filter, so the empty choice reads "All types"
+      text: !option.value && categoryId ? 'All types' : option.text,
       selected: selectedValue === option.value
     }))
 }
