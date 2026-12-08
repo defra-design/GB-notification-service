@@ -348,7 +348,10 @@ function isDesignRelease21OnlySessionData (sessionData) {
 }
 
 function omitsContactAddressQuestion (sessionData) {
-  return isRound2TestingSessionData(sessionData) || isDesignRelease21OnlySessionData(sessionData)
+  return isRound2TestingSessionData(sessionData) ||
+    isDesignRelease21OnlySessionData(sessionData) ||
+    // Design release 1 (as built): the contact address step was de-scoped
+    Boolean(sessionData && sessionData._isDesignRelease1BuiltVersion)
 }
 
 function getPrototypeNotificationReference (sessionData) {
@@ -441,6 +444,7 @@ function resetNotificationJourneySession (sessionData) {
   const testing4Session = sessionData._testing4
   const entrySession = sessionData._entry
   const crossJourneySession = sessionData._crossJourney
+  const designRelease1BuiltSession = sessionData._designRelease1Built
 
   Object.keys(sessionData).forEach((key) => {
     delete sessionData[key]
@@ -496,6 +500,10 @@ function resetNotificationJourneySession (sessionData) {
 
   if (crossJourneySession && typeof crossJourneySession === 'object') {
     sessionData._crossJourney = crossJourneySession
+  }
+
+  if (designRelease1BuiltSession && typeof designRelease1BuiltSession === 'object') {
+    sessionData._designRelease1Built = designRelease1BuiltSession
   }
 }
 
@@ -5832,6 +5840,42 @@ function buildReviewSpeciesSections (sessionData) {
     })
 }
 
+// Design release 1 (as built): the review page groups the goods by commodity
+// code, with each species' quantities and identification table inside the card
+function buildAsBuiltReviewCommodityCards (sessionData) {
+  const speciesSections = buildReviewSpeciesSections(sessionData)
+  const cards = []
+
+  getConsignmentSpeciesEntries(sessionData).forEach((entry) => {
+    const match = getSpeciesMatch(entry.speciesId)
+    let card = cards.find((item) => item.code === entry.commodityCode)
+
+    if (!card) {
+      card = {
+        id: `review-commodity-${cards.length + 1}`,
+        code: entry.commodityCode,
+        changeHref: '/consignment-details',
+        species: []
+      }
+      cards.push(card)
+    }
+
+    const section = speciesSections.find((item) => item.speciesId === entry.speciesId)
+
+    card.species.push({
+      label: (match && match.species.label) || entry.commonName,
+      numberOfAnimals: formatReviewValueOrNa(entry.numberOfAnimals),
+      numberOfPackages: formatReviewValueOrNa(entry.numberOfPackages),
+      numberOfAnimalsChangeHref: '/consignment-details',
+      identificationChangeHref: '/animal-identification-details',
+      animalTable: section ? section.animalTable : null,
+      errorMessage: section ? section.errorMessage : null
+    })
+  })
+
+  return cards
+}
+
 function buildReviewCommoditySections (sessionData) {
   return getConsignmentSpeciesEntries(sessionData)
     .map((entry) => {
@@ -6055,7 +6099,7 @@ function getReviewNotificationViewModel (sessionData) {
       value: formatReviewValueOrNa(sessionData.internalReference)
     }
   ]
-  const animalDetailsRows = [
+  let animalDetailsRows = [
     {
       key: 'Commodity code',
       value: getReviewAnimalDetailsCommodityCodeAndNames(sessionData)
@@ -6065,6 +6109,30 @@ function getReviewNotificationViewModel (sessionData) {
       value: formatReviewValueOrNa(getSelectedSpeciesLabelsForReview(sessionData))
     }
   ]
+
+  // Design release 1 (as built) lists the codes, common names and species separately
+  if (sessionData._isDesignRelease1BuiltVersion) {
+    const builtEntries = getConsignmentSpeciesEntries(sessionData)
+    const unique = (values) => values.filter((value, index) => value && values.indexOf(value) === index)
+
+    animalDetailsRows = [
+      {
+        key: 'Commodity code',
+        value: formatReviewValueOrNa(unique(builtEntries.map((entry) => entry.commodityCode)).join(', '))
+      },
+      {
+        key: 'Common name',
+        value: formatReviewValueOrNa(unique(builtEntries.map((entry) => entry.commonName)).join(', '))
+      },
+      {
+        key: 'Species',
+        value: formatReviewValueOrNa(unique(builtEntries.map((entry) => {
+          const match = getSpeciesMatch(entry.speciesId)
+          return (match && match.species.label) || entry.commonName
+        })).join(', '))
+      }
+    ]
+  }
   const commoditySections = buildReviewCommoditySections(sessionData)
   const importReasonRows = [{
     key: 'Main import reason',
@@ -6134,7 +6202,8 @@ function getReviewNotificationViewModel (sessionData) {
 
   if (!isDesignRelease21TemplateCreate(sessionData)) {
     arrivalDetailsRows.push({
-      key: 'Arrival date at destination',
+      // Design release 1 (as built) uses the build's wording for this row
+      key: sessionData._isDesignRelease1BuiltVersion ? 'Arrival date at port of entry' : 'Arrival date at destination',
       value: formatReviewValueOrNa(sessionData.arrivalDateAtPort)
     })
   }
@@ -6247,7 +6316,9 @@ function getReviewNotificationViewModel (sessionData) {
           ...reviewCardErrorState(hasAdditionalAnimalDetailsComplete(sessionData), 'Additional details')
         }
         : null,
-      speciesSections: buildReviewSpeciesSections(sessionData)
+      speciesSections: buildReviewSpeciesSections(sessionData),
+      // Used only by Design release 1 (as built): one card for each commodity code
+      builtCommodityCards: buildAsBuiltReviewCommodityCards(sessionData)
     },
     movement: {
       arrivalDetailsCard: {
@@ -6349,7 +6420,7 @@ function getReviewNotificationViewModelWithErrors (sessionData) {
     viewModel.movement.arrivalDetailsCard,
     viewModel.movement.transportDetailsCard,
     viewModel.addresses.rolesCard,
-    ...(isDesignRelease21SessionData(sessionData) ? [] : [viewModel.contactAddress.contactAddressCard])
+    ...((isDesignRelease21SessionData(sessionData) || omitsContactAddressQuestion(sessionData)) ? [] : [viewModel.contactAddress.contactAddressCard])
   ])
 
   return {
@@ -7058,12 +7129,14 @@ function loadNotificationIntoTemplateSession (sessionData, sourceSnapshot, backL
     '_isTesting4Version',
     '_isEntryVersion',
     '_isCrossJourneyVersion',
+    '_isDesignRelease1BuiltVersion',
     '_testing',
     '_testing2',
     '_testing3',
     '_testing4',
     '_entry',
     '_crossJourney',
+    '_designRelease1Built',
     'addressBookAddedAddresses',
     'amendingFrom',
     'amendOriginalSnapshot',
@@ -8333,12 +8406,14 @@ function getComparableNotificationSnapshot (sessionData) {
     '_isTesting4Version',
     '_isEntryVersion',
     '_isCrossJourneyVersion',
+    '_isDesignRelease1BuiltVersion',
     '_testing',
     '_testing2',
     '_testing3',
     '_testing4',
     '_entry',
     '_crossJourney',
+    '_designRelease1Built',
     'addressBookAddedAddresses',
     'amendingFrom',
     'amendOriginalSnapshot',
@@ -11622,6 +11697,26 @@ function buildAddressBookEntryFromManual (manualAddress, addressTypeOrTypes, exi
   }
 }
 
+// Design release 1 (as built): the other uses offered on the add address page
+// for each kind of address. Only the place of origin list is confirmed from
+// the build; the rest are assumed. Keep in step with the list in
+// app/views/design-release-1-built/address-book-lookup.html
+const AS_BUILT_OTHER_ADDRESS_USES = {
+  'place-of-origin': ['consignor'],
+  consignor: ['place-of-origin'],
+  consignee: ['importer', 'place-of-destination'],
+  importer: ['consignee', 'place-of-destination'],
+  'place-of-destination': ['consignee', 'importer']
+}
+
+// Design release 1 (as built): adding an address from the address book starts
+// by choosing one of these groups. Keep in step with the lists in
+// app/views/design-release-1-built/address-book-add.html and address-book-lookup.html
+const AS_BUILT_ADDRESS_GROUPS = {
+  'origin-or-consignor': ['place-of-origin', 'consignor'],
+  'destination-consignee-or-importer': ['place-of-destination', 'consignee', 'importer']
+}
+
 const CONSIGNMENT_SECTION_ADDRESS_TYPE_MAP = {
   'place-of-origin': 'place-of-origin',
   'consignor-or-exporter': 'consignor',
@@ -11790,7 +11885,9 @@ function saveAddressBookEntry (sessionData, manualAddress, options = {}) {
     const section = getConsignmentAddressSectionById(consignmentReturn.sectionId)
     const sectionAddressType = section && CONSIGNMENT_SECTION_ADDRESS_TYPE_MAP[section.id]
 
-    if (section && sectionAddressType && addressTypes.includes(sectionAddressType)) {
+    // skipConsignmentSelect saves the address without choosing it for the
+    // section ("Save and return to address page" in Design release 1 (as built))
+    if (section && sectionAddressType && addressTypes.includes(sectionAddressType) && !options.skipConsignmentSelect) {
       syncConsignmentAddressToSection(sessionData, manualAddress, entry.id, section.id)
     }
 
@@ -13726,8 +13823,8 @@ function readCookie (req, name) {
 
 const ENTRY_TYPES = {
   // text is the short name used on the dashboards, and with hint is the link
-  // on the "choose" page (/entry/choose). altLinkText and altHint
-  // are the alternative wording on /entry/choose-2, kept as a
+  // on the list layout (/entry/choose-2). altLinkText and altHint
+  // are the alternative wording on /entry/choose-3, kept as a
   // separate page so the two can be compared side by side.
   'live-animals': {
     text: 'Live animals',
@@ -13815,11 +13912,12 @@ router.post('/sign-in', (req, res, next) => {
   return res.redirect(`${ENTRY_BASE_PATH}/choose`)
 })
 
-router.get('/choose', (req, res, next) => {
+// Second version (/entry/choose-2): the original list of links with short names
+router.get('/choose-2', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
 
   return res.render('choose-links', {
-    ...getEntryChooseNoticeLocals(req, 'choose'),
+    ...getEntryChooseNoticeLocals(req, 'choose-2'),
     typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
       code: ENTRY_TYPE_CODES[value],
       text: ENTRY_TYPES[value].text,
@@ -13829,12 +13927,12 @@ router.get('/choose', (req, res, next) => {
   })
 })
 
-// Same page with the alternative link wording, for side-by-side comparison
-router.get('/choose-2', (req, res, next) => {
+// Third version: the alternative link wording, for side-by-side comparison
+router.get('/choose-3', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
 
   return res.render('choose-links', {
-    ...getEntryChooseNoticeLocals(req, 'choose-2'),
+    ...getEntryChooseNoticeLocals(req, 'choose-3'),
     typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
       code: ENTRY_TYPE_CODES[value],
       text: ENTRY_TYPES[value].altLinkText,
@@ -13865,11 +13963,11 @@ const ENTRY_TYPE_WORDING_3 = {
   }
 }
 
-router.get('/choose-3', (req, res, next) => {
+router.get('/choose-4', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
 
   return res.render('choose-links', {
-    ...getEntryChooseNoticeLocals(req, 'choose-3'),
+    ...getEntryChooseNoticeLocals(req, 'choose-4'),
     typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
       code: ENTRY_TYPE_CODES[value],
       ...ENTRY_TYPE_WORDING_3[value],
@@ -13878,13 +13976,13 @@ router.get('/choose-3', (req, res, next) => {
   })
 })
 
-// Fourth version: the same wording as /entry/choose-3, shown as a card for
+// Fifth version: the same wording as /entry/choose-4, shown as a card for
 // each import type instead of a list of links
-router.get('/choose-4', (req, res, next) => {
+router.get('/choose-5', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
 
   return res.render('choose-links', {
-    ...getEntryChooseNoticeLocals(req, 'choose-4'),
+    ...getEntryChooseNoticeLocals(req, 'choose-5'),
     typeLayout: 'cards',
     typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
       code: ENTRY_TYPE_CODES[value],
@@ -13894,12 +13992,12 @@ router.get('/choose-4', (req, res, next) => {
   })
 })
 
-// Fifth version: the cards from /entry/choose-4 stacked in one column
-router.get('/choose-5', (req, res, next) => {
+// Sixth version: the cards from /entry/choose-5 stacked in one column
+router.get('/choose-6', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
 
   return res.render('choose-links', {
-    ...getEntryChooseNoticeLocals(req, 'choose-5'),
+    ...getEntryChooseNoticeLocals(req, 'choose-6'),
     typeLayout: 'cards',
     typeCardsStacked: true,
     typeItems: ENTRY_TYPE_LINK_ORDER.map((value) => ({
@@ -13910,13 +14008,13 @@ router.get('/choose-5', (req, res, next) => {
   })
 })
 
-// Sixth version: the stacked cards from /entry/choose-5 with the code
+// Layout 1, used in the journey (/entry/choose): the stacked cards from /entry/choose-6 with the code
 // right-aligned at the top of each card
-router.get('/choose-6', (req, res, next) => {
+router.get('/choose', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
 
   return res.render('choose-links', {
-    ...getEntryChooseNoticeLocals(req, 'choose-6'),
+    ...getEntryChooseNoticeLocals(req, 'choose'),
     typeLayout: 'cards',
     typeCardsStacked: true,
     typeCodeRightAligned: true,
@@ -14282,6 +14380,8 @@ router.get('/address-book/add', (req, res) => {
   const addressBookBasePath = getAddressBookBasePath(res)
   const fromSection = (req.query.from || '').trim()
 
+  req.session.data.addressBookBuiltGroup = null
+
   if (fromSection === CONTACT_ADDRESS_RETURN_ID) {
     setAddressBookContactReturn(req.session.data)
     return res.redirect(`${addressBookBasePath}/add/lookup`)
@@ -14318,6 +14418,35 @@ router.post('/address-book/add', (req, res) => {
 
   req.session.data.errorList = null
   req.session.data.errors = null
+
+  // Design release 1 (as built): choose a group of address types, not one type
+  if (req.session.data._isDesignRelease1BuiltVersion) {
+    const builtGroup = String(req.body.addressType || '').trim()
+
+    if (builtGroup === 'transporter') {
+      req.session.data.addressBookAddingTransporter = true
+      req.session.data.transporterAddType = null
+      return res.redirect('/transporter/add')
+    }
+
+    if (!AS_BUILT_ADDRESS_GROUPS[builtGroup]) {
+      req.session.data.errors = {
+        addressType: { text: 'Select an address type' }
+      }
+      req.session.data.errorList = [{
+        text: 'Select an address type',
+        href: '#address-type-origin-or-consignor'
+      }]
+
+      return renderAddressBookAddPage(req, res, { selectedAddressType: '' })
+    }
+
+    req.session.data.addressBookBuiltGroup = builtGroup
+    req.session.data.addressBookAddressType = AS_BUILT_ADDRESS_GROUPS[builtGroup][0]
+    req.session.data.addressBookManualAddress = null
+
+    return res.redirect(`${addressBookBasePath}/add/lookup`)
+  }
 
   if (isDr2) {
     const category = getAddressBookAddCategory(validation.value)
@@ -14454,6 +14583,55 @@ router.post('/address-book/add/lookup', (req, res) => {
 
   req.session.data.errorList = null
   req.session.data.errors = null
+
+  // Design release 1 (as built): the page also asks what else the address
+  // should be used for, and can save the address without choosing it
+  if (req.session.data._isDesignRelease1BuiltVersion) {
+    const builtGroupTypes = AS_BUILT_ADDRESS_GROUPS[req.session.data.addressBookBuiltGroup]
+
+    // Added from the address book: the checkboxes say what the address is for
+    if (!getAddressBookConsignmentReturn(req.session.data) && builtGroupTypes) {
+      const selectedUses = [].concat(req.body.addressUses || [])
+        .map((value) => String(value).trim())
+        .filter((value) => builtGroupTypes.includes(value))
+
+      if (!selectedUses.length) {
+        req.session.data.errors = {
+          addressUses: { text: 'Select where this address can be used' }
+        }
+        req.session.data.errorList = [{
+          text: 'Select where this address can be used',
+          href: '#addressUses'
+        }]
+        req.session.data.addressBookManualAddress = validation.value
+
+        return renderAddressBookLookupPage(req, res, {
+          manualAddress: validation.value,
+          showManualAddress: true
+        })
+      }
+
+      const bookResult = saveAddressBookEntry(req.session.data, validation.value, {
+        addressTypes: selectedUses
+      })
+
+      req.session.data.addressBookBuiltGroup = null
+
+      return res.redirect(bookResult.redirectTo)
+    }
+
+    const mainAddressType = req.session.data.addressBookAddressType
+    const allowedOtherUses = AS_BUILT_OTHER_ADDRESS_USES[mainAddressType] || []
+    const otherUses = [].concat(req.body.otherAddressUses || [])
+      .map((value) => String(value).trim())
+      .filter((value) => allowedOtherUses.includes(value))
+    const builtResult = saveAddressBookEntry(req.session.data, validation.value, {
+      addressTypes: [mainAddressType, ...otherUses].filter(Boolean),
+      skipConsignmentSelect: action === 'save-return'
+    })
+
+    return res.redirect(builtResult.redirectTo)
+  }
 
   const { redirectTo } = saveAddressBookEntry(req.session.data, validation.value)
 
@@ -16272,6 +16450,7 @@ const { mountTesting4Version } = require('./lib/testing4-version')
 const { mountDesignRelease21Version } = require('./lib/design-release-2.1-version')
 const { mountEntryVersion } = require('./lib/entry-version')
 const { mountCrossJourneyVersion } = require('./lib/cross-journey-version')
+const { mountDesignRelease1BuiltVersion } = require('./lib/design-release-1-built-version')
 
 // Mount the longer /testing* paths before /testing so Express does not treat them as that route
 mountTesting4Version(govukPrototypeKit, router)
@@ -16280,3 +16459,4 @@ mountTestingVersion(govukPrototypeKit, router)
 mountDesignRelease21Version(govukPrototypeKit, router)
 mountEntryVersion(govukPrototypeKit, router)
 mountCrossJourneyVersion(govukPrototypeKit, router)
+mountDesignRelease1BuiltVersion(govukPrototypeKit, router)
