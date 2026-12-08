@@ -64,6 +64,9 @@ function createVersionMount ({
   // false keeps the address book and submitted notifications inside this
   // version only, instead of sharing them with the other versions
   shareSessionKeys = true,
+  // true gives this version its own address book pages under its base path,
+  // instead of the address book at /address-book that the other versions share
+  ownAddressBook = false,
   setupSession = () => {},
   setupLocals = () => ({})
 }) {
@@ -88,6 +91,12 @@ function createVersionMount ({
       barePath === versionBase || barePath.startsWith(versionBase + '/')
     )) {
       return false
+    }
+
+    const isAddressBookPath = barePath === '/address-book' || barePath.startsWith('/address-book/')
+
+    if (ownAddressBook && isAddressBookPath) {
+      return true
     }
 
     if (isSharedExternalPath(urlPath)) {

@@ -10279,3 +10279,81 @@ body.app-dr2-amend-modal-open {
 .app-dr2-import-reference-section__copy-button {
   min-width: 84px;
 }
+
+// Design release 1 (as built): prototype note listing how the built page
+// differs from the designed one. A panel to the right of the page on wide
+// screens, a closed details element under the phase banner on narrower ones.
+.app-build-differences {
+  &--panel {
+    display: none;
+  }
+
+  &--inline {
+    margin: 10px 0 0;
+  }
+
+  &__tag {
+    margin-bottom: 10px;
+  }
+
+  &__heading {
+    margin-bottom: 10px;
+  }
+
+  &__list {
+    margin-bottom: 0;
+    font-size: 16px;
+    line-height: 20px;
+  }
+
+  &__item {
+    margin-bottom: 15px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  &__what,
+  &__line {
+    display: block;
+  }
+
+  &__line {
+    margin-top: 3px;
+  }
+
+  &__label {
+    color: #505a5f;
+  }
+
+  @media (min-width: 1620px) {
+    &--inline {
+      display: none;
+    }
+
+    &--panel {
+      display: block;
+      position: absolute;
+      top: 200px;
+      left: calc(50% + 510px);
+      box-sizing: border-box;
+      width: 300px;
+      padding: 15px;
+      border-top: 4px solid #1d70b8;
+      background: #f3f2f1;
+    }
+  }
+}
+
+// Design release 1 (as built): a button to the right of the page heading
+.app-consignment-address-select-page__title:has(.app-built-heading-action) {
+  position: relative;
+}
+
+.app-built-heading-action {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin-bottom: 0;
+}

@@ -17,6 +17,7 @@ Import notification service
 {% set experimentalStatus = { tag: { text: "Experimental", classes: "govuk-tag--blue" } } %}
 {% set testingStatus = { tag: { text: "Testing", classes: "govuk-tag--yellow" } } %}
 {% set testedStatus = { tag: { text: "Tested", classes: "govuk-tag--green" } } %}
+{% set inProductionStatus = { tag: { text: "In production", classes: "govuk-tag--turquoise" } } %}
 
 {# When each version's own pages last changed. Update the date here when a
    version is changed. #}
@@ -28,7 +29,8 @@ Import notification service
   transporterRedesign: "7 December 2026",
   crossJourneyDashboard: "7 December 2026",
   round1LiveAnimals: "17 November 2026",
-  designRelease1: "25 November 2026"
+  designRelease1: "25 November 2026",
+  designRelease1Built: "8 December 2026"
 } %}
 
 {% macro versionHint(text, updated) %}{{ text }}<span class="app-prototype-versions__updated">Last updated: {{ updated }}</span>{% endmacro %}
@@ -55,6 +57,28 @@ Import notification service
           hint: { html: versionHint("The current design for live animals and germinal products, with a dashboard, templates and an address book.", lastUpdated.designRelease2) },
           href: "/design-release-2.1?transporter-design=original",
           status: inDesignStatus
+        }
+      ]
+    }) }}
+
+    <h2 class="govuk-heading-m govuk-!-margin-bottom-1">Build</h2>
+    <p class="govuk-body govuk-!-margin-bottom-1">The design the developers are building.</p>
+
+    {{ govukTaskList({
+      idPrefix: "build-versions",
+      classes: "app-prototype-versions",
+      items: [
+        {
+          title: { text: "Design release 1 (as designed)" },
+          hint: { html: versionHint("The first notification journey for live animals, as it was designed. The later versions are built on this one.", lastUpdated.designRelease1) },
+          href: "/create-notification",
+          status: inProductionStatus
+        },
+        {
+          title: { text: "Design release 1 (as built)" },
+          hint: { html: versionHint("The journey as the developers have built it in the test environment. A note on each page lists how it differs from the design.", lastUpdated.designRelease1Built) },
+          href: "/design-release-1-built/create-notification",
+          status: inProductionStatus
         }
       ]
     }) }}
@@ -87,12 +111,12 @@ Import notification service
       <span class="app-prototype-versions__updated">Last updated: {{ lastUpdated.signInToDashboard }}</span>
       <span class="app-prototype-versions__sub-heading">Its "choose import type" page has 6 layouts to compare:</span>
       <ul class="govuk-list app-prototype-versions__sub-list">
-        <li><a class="govuk-link" href="/entry/choose">1. List, short names</a> (used in the journey)</li>
-        <li><a class="govuk-link" href="/entry/choose-2">2. List, origin in the link</a></li>
-        <li><a class="govuk-link" href="/entry/choose-3">3. List, origin in the description</a></li>
-        <li><a class="govuk-link" href="/entry/choose-4">4. Cards, two by two</a></li>
-        <li><a class="govuk-link" href="/entry/choose-5">5. Cards, stacked</a></li>
-        <li><a class="govuk-link" href="/entry/choose-6">6. Cards, stacked, code on the right</a></li>
+        <li><a class="govuk-link" href="/entry/choose">1. Cards, stacked, code on the right</a> (used in the journey)</li>
+        <li><a class="govuk-link" href="/entry/choose-2">2. List, short names</a></li>
+        <li><a class="govuk-link" href="/entry/choose-3">3. List, origin in the link</a></li>
+        <li><a class="govuk-link" href="/entry/choose-4">4. List, origin in the description</a></li>
+        <li><a class="govuk-link" href="/entry/choose-5">5. Cards, two by two</a></li>
+        <li><a class="govuk-link" href="/entry/choose-6">6. Cards, stacked</a></li>
       </ul>
     {% endset %}
 
@@ -134,12 +158,6 @@ Import notification service
             hint: { html: versionHint("Tested in the first round of research on live animals. Uses CHEDA reference numbers and a dashboard that looks like IPAFFS.", lastUpdated.round1LiveAnimals) },
             href: "/testing",
             status: testedStatus
-          },
-          {
-            title: { text: "Design release 1" },
-            hint: { html: versionHint("The first notification journey for live animals. The later versions are built on this one.", lastUpdated.designRelease1) },
-            href: "/create-notification",
-            status: inDesignStatus
           }
         ]
       }) }}
@@ -200,7 +218,7 @@ Import notification service
         <li>Dashboard in the style of IPAFFS</li>
       </ul>
 
-      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Design release 1</h3>
+      <h3 class="govuk-heading-s govuk-!-margin-bottom-1">Design release 1 (as designed)</h3>
       <ul class="govuk-list govuk-list--bullet govuk-!-margin-bottom-0">
         <li>Origin, commodity and reason for import</li>
         <li>Consignment, animal and arrival details</li>
