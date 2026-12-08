@@ -100,6 +100,12 @@ Import notification service
           hint: { html: versionHint("For research on germinal products: semen, embryos and ova.", lastUpdated.round1Germinals) },
           href: "/testing4",
           status: testingStatus
+        },
+        {
+          title: { text: "Round 1 (Live animals)" },
+          hint: { html: versionHint("Tested in the first round of research on live animals. Uses CHEDA reference numbers and a dashboard that looks like IPAFFS.", lastUpdated.round1LiveAnimals) },
+          href: "/testing",
+          status: testedStatus
         }
       ]
     }) }}
@@ -146,26 +152,6 @@ Import notification service
           status: experimentalStatus
         }
       ]
-    }) }}
-
-    {% set olderVersionsHtml %}
-      {{ govukTaskList({
-        idPrefix: "older-versions",
-        classes: "app-prototype-versions govuk-!-margin-bottom-0",
-        items: [
-          {
-            title: { text: "Round 1 (Live animals)" },
-            hint: { html: versionHint("Tested in the first round of research on live animals. Uses CHEDA reference numbers and a dashboard that looks like IPAFFS.", lastUpdated.round1LiveAnimals) },
-            href: "/testing",
-            status: testedStatus
-          }
-        ]
-      }) }}
-    {% endset %}
-
-    {{ govukDetails({
-      summaryText: "Older versions",
-      html: olderVersionsHtml
     }) }}
 
     {% set versionContentsHtml %}
