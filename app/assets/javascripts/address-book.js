@@ -122,6 +122,75 @@ function createAddressBookRow (address, options = {}) {
   `
 }
 
+const LIVE_SEARCH_DELAY = 500
+
+function debounce (callback, delay) {
+  let timer
+
+  return () => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(callback, delay)
+  }
+}
+
+// Address book versions that filter on the server: after a pause in typing,
+// fetch the page for the new search and swap in the results section, keeping
+// focus in the search box. Without JavaScript the form submits as normal.
+function initAddressBookLiveSearch (form) {
+  const input = form.querySelector('.app-address-book-page__search-input')
+  const results = form.querySelector('[data-address-book-live-results]')
+  const status = form.querySelector('[data-address-book-live-status]')
+
+  if (!input || !results || !window.fetch || !window.DOMParser) {
+    return
+  }
+
+  let requestNumber = 0
+
+  input.addEventListener('input', debounce(() => {
+    // Keep the tab and the type filter that are already applied (in the URL),
+    // not a dropdown choice that has not been applied yet
+    const url = new URL(window.location.href)
+    const query = input.value.trim()
+    const thisRequest = ++requestNumber
+
+    if (query) {
+      url.searchParams.set('search', query)
+    } else {
+      url.searchParams.delete('search')
+    }
+
+    url.searchParams.delete('page')
+
+    window.fetch(url.pathname + url.search, { credentials: 'same-origin' })
+      .then((response) => response.ok ? response.text() : Promise.reject(new Error('Search failed')))
+      .then((html) => {
+        if (thisRequest !== requestNumber) {
+          return
+        }
+
+        const page = new window.DOMParser().parseFromString(html, 'text/html')
+        const newResults = page.querySelector('[data-address-book-live-results]')
+
+        if (!newResults) {
+          return
+        }
+
+        results.innerHTML = newResults.innerHTML
+        window.history.replaceState(null, '', url.pathname + url.search)
+
+        if (status) {
+          const summary = results.querySelector('.govuk-body')
+
+          status.textContent = summary
+            ? summary.textContent.replace('Clear search and filter', '').replace(/\s+/g, ' ').trim()
+            : ''
+        }
+      })
+      .catch(() => {})
+  }, LIVE_SEARCH_DELAY))
+}
+
 function initAddressBookSearch (root) {
   const allAddresses = getAddressBookAddresses(root)
   const input = document.querySelector('.app-address-book-page__search-input')
@@ -144,9 +213,13 @@ function initAddressBookSearch (root) {
   const searchSummaryText = document.querySelector('[data-address-book-search-text]')
   const searchClear = document.querySelector('[data-address-book-search-clear]')
   const tabLinks = Array.from(document.querySelectorAll('[data-address-book-tab]'))
+  // Where there is an "Apply filter" button, the type filter only takes effect
+  // when the button is pressed (not as soon as an option is picked).
+  const applyFilterButton = document.querySelector('[data-address-book-apply-filter]')
+  let appliedType = typeSelect ? typeSelect.value : ''
 
   function hasActiveFilters () {
-    return Boolean(normaliseSearchText(input.value) || (typeSelect && typeSelect.value))
+    return Boolean(normaliseSearchText(input.value) || appliedType)
   }
 
   function addressMatchesTypeFilter (address, type) {
@@ -221,7 +294,7 @@ function initAddressBookSearch (root) {
 
   function getFilteredAddresses () {
     const query = normaliseSearchText(input.value)
-    const type = typeSelect ? typeSelect.value : ''
+    const type = appliedType
 
     return allAddresses.filter((address) => {
       if (category && !addressIsInCategory(address, category)) {
@@ -276,17 +349,28 @@ function initAddressBookSearch (root) {
     renderFilteredAddresses(getFilteredAddresses())
   }
 
-  input.addEventListener('input', applyFilters)
+  // With an "Apply filter" button (the newer address book), results update
+  // after a pause in typing, not on every key press. The type filter still
+  // waits for its button.
+  if (applyFilterButton) {
+    input.addEventListener('input', debounce(applyFilters, LIVE_SEARCH_DELAY))
+  } else {
+    input.addEventListener('input', applyFilters)
+  }
 
-  if (button) {
+  // A submit button is handled by the form's submit listener below
+  if (button && button.type !== 'submit') {
     button.addEventListener('click', () => {
       applyFilters()
       input.focus()
     })
   }
 
-  if (typeSelect) {
-    typeSelect.addEventListener('change', applyFilters)
+  if (typeSelect && !applyFilterButton) {
+    typeSelect.addEventListener('change', () => {
+      appliedType = typeSelect.value
+      applyFilters()
+    })
   }
 
   if (searchClear) {
@@ -301,6 +385,7 @@ function initAddressBookSearch (root) {
   if (filterForm) {
     filterForm.addEventListener('submit', (event) => {
       event.preventDefault()
+      appliedType = typeSelect ? typeSelect.value : ''
       applyFilters()
     })
   }
@@ -312,4 +397,5 @@ function initAddressBookSearch (root) {
 
 window.GOVUKPrototypeKit.documentReady(() => {
   document.querySelectorAll('[data-module="app-address-book-search"]').forEach(initAddressBookSearch)
+  document.querySelectorAll('[data-module="app-address-book-live-search"]').forEach(initAddressBookLiveSearch)
 })

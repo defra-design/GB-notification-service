@@ -10357,3 +10357,85 @@ body.app-dr2-amend-modal-open {
   right: 0;
   margin-bottom: 0;
 }
+
+// "Address book without tabs" (experimental): the search, the type filter and
+// their button in one row, and a table with more columns than the tabbed one
+.app-address-book-combined__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-end;
+  margin-bottom: 20px;
+}
+
+.app-address-book-combined__field {
+  margin-bottom: 0;
+}
+
+.app-address-book-combined__field .govuk-input {
+  width: 320px;
+  max-width: 100%;
+}
+
+.app-address-book-combined__submit {
+  margin-bottom: 2px;
+}
+
+// Fixed column widths, so long addresses and approval numbers wrap inside
+// their own column
+.app-address-book-page .app-address-book-combined__table.govuk-table {
+  table-layout: fixed;
+  width: 100%;
+
+  .govuk-table__header,
+  .govuk-table__cell {
+    padding-right: 20px;
+    overflow-wrap: break-word;
+    vertical-align: top;
+  }
+
+  .govuk-table__header:nth-child(1) { width: 19%; }
+  .govuk-table__header:nth-child(2) { width: 17%; }
+  .govuk-table__header:nth-child(3) { width: 24%; }
+  .govuk-table__header:nth-child(4) { width: 14%; }
+  .govuk-table__header:nth-child(5) { width: 19%; }
+  .govuk-table__header:nth-child(6) { width: 7%; }
+
+  .govuk-table__header:last-child,
+  .govuk-table__cell:last-child {
+    padding-right: 0;
+  }
+}
+
+// The Addresses tab has no Approval number column
+.app-address-book-page .app-address-book-combined__table--no-approval.govuk-table {
+  .govuk-table__header:nth-child(1) { width: 24%; }
+  .govuk-table__header:nth-child(2) { width: 22%; }
+  .govuk-table__header:nth-child(3) { width: 30%; }
+  .govuk-table__header:nth-child(4) { width: 17%; }
+  .govuk-table__header:nth-child(5) { width: 7%; }
+}
+
+// The type filter inside a tab uses the tabbed address book's grey row, with
+// the "Apply filter" button beside the dropdown
+.app-address-book-page .app-address-book-combined__panel-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 15px;
+  align-items: center;
+
+  .govuk-form-group {
+    flex: 0 0 auto;
+    width: auto;
+  }
+
+  .govuk-button {
+    flex: 0 0 auto;
+    width: auto;
+    margin-bottom: 0;
+  }
+}
+
+.app-address-book-combined__approval {
+  overflow-wrap: anywhere;
+}
