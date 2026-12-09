@@ -4034,13 +4034,14 @@ function renderTransporterPage (req, res, locals = {}) {
     backLink: getJourneyBackLink(req, '/notification-hub'),
     fromTemplateReview,
     notificationReference: sessionData.notificationReference || PROTOTYPE_NOTIFICATION_REFERENCE,
-    // The redesign's example transporters only exist inside this version, so
-    // View details has to open this version's address book, not the shared one
+    // View details opens this version's own address book, so the user stays
+    // in the version they are in and Back returns to its transporter page.
+    // (Versions without their own address book still get /address-book.)
     transporterResults: buildTransporterResults(
       searchQuery,
       sessionData,
       locals.transporterListType || '',
-      isTransporterTypeFlow(req, res) ? getAddressBookBasePath(res) : '/address-book'
+      getAddressBookBasePath(res)
     ),
     selectedTransporterId: locals.selectedTransporterId != null
       ? locals.selectedTransporterId
