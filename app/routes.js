@@ -3836,6 +3836,9 @@ const TRANSPORTER_LIST_TYPES = ['commercial', 'private']
 // Add ?transporter-design=new (or =original) to the Design release 2.1
 // dashboard or transporter page to switch. The choice is kept in the session.
 function applyTransporterDesignChoice (req, res) {
+  // The same links can also switch the address book design (see getAddressBookDesign)
+  getAddressBookDesign(req, res)
+
   const choice = String((req.query && req.query['transporter-design']) || '').trim().toLowerCase()
 
   if (
@@ -12004,12 +12007,225 @@ function getAddressBookViewModel (query = {}, sessionData = {}) {
   }
 }
 
+// "Address book without tabs" (experimental): Design release 2's address
+// book as one list, with a column saying what kind of address each one is.
+// Add ?address-book-design=combined (or =original) to the Design release 2.1
+// dashboard or address book to switch. The choice is kept in a cookie, because
+// the saved data is cleared whenever a notification is started or opened.
+const ADDRESS_BOOK_DESIGN_COOKIE = 'address-book-design'
+// 'combined' is one list of everything ("Address book without tabs").
+// 'transporters-tab' is the same list with transporters in a tab of their own
+// ("Address book with a transporters tab").
+const ADDRESS_BOOK_EXPERIMENTAL_DESIGNS = ['combined', 'transporters-tab']
+const ADDRESS_BOOK_COMBINED_PAGE_SIZE = 10
+
+function getAddressBookDesign (req, res) {
+  if (!res || !res.locals || res.locals.journeyBasePath !== TRANSPORTER_TYPE_FLOW_BASE) {
+    return 'original'
+  }
+
+  const choice = String((req.query && req.query['address-book-design']) || '').trim().toLowerCase()
+  const cookieOptions = { path: TRANSPORTER_TYPE_FLOW_BASE, sameSite: 'lax' }
+
+  if (ADDRESS_BOOK_EXPERIMENTAL_DESIGNS.includes(choice)) {
+    res.cookie(ADDRESS_BOOK_DESIGN_COOKIE, choice, cookieOptions)
+    return choice
+  }
+
+  if (choice === 'original') {
+    res.clearCookie(ADDRESS_BOOK_DESIGN_COOKIE, { path: TRANSPORTER_TYPE_FLOW_BASE })
+    return 'original'
+  }
+
+  const saved = readCookie(req, ADDRESS_BOOK_DESIGN_COOKIE)
+
+  return ADDRESS_BOOK_EXPERIMENTAL_DESIGNS.includes(saved) ? saved : 'original'
+}
+
+// True for either experimental design. Both list individual types.
+function isCombinedAddressBookDesign (req, res) {
+  return ADDRESS_BOOK_EXPERIMENTAL_DESIGNS.includes(getAddressBookDesign(req, res))
+}
+
+// The order the individual types are listed in the filter. Any other type
+// found in the data is added after these.
+const ADDRESS_BOOK_COMBINED_TYPE_ORDER = [
+  'Place of origin',
+  'Consignor',
+  'Place of destination',
+  'Consignee',
+  'Importer',
+  'Commercial transporter',
+  'Private transporter',
+  'Branch'
+]
+
+// The individual types an address has: "Place of origin", "Consignor" and so
+// on. A transporter is a "Commercial transporter" or a "Private transporter".
+function getCombinedAddressBookTypeNames (address) {
+  const categoryIds = addressBookData.getAddressCategoryIds
+    ? addressBookData.getAddressCategoryIds(address)
+    : [address.category].filter(Boolean)
+
+  if (categoryIds.includes('transporter')) {
+    return [`${address.typeLabel || 'Commercial'} transporter`]
+  }
+
+  // "Contact address" is not shown as a type in these versions
+  return (Array.isArray(address.typeLabels) && address.typeLabels.length
+    ? address.typeLabels
+    : [address.typeLabel].filter(Boolean)
+  ).filter((name) => name !== 'Contact address')
+}
+
+function getCombinedAddressBookViewModel (query = {}, sessionData = {}, basePath = '/address-book', design = 'combined') {
+  const hasTransportersTab = design === 'transporters-tab'
+  const currentTab = hasTransportersTab && query.tab === 'transporters' ? 'transporters' : 'addresses'
+  const searchQuery = String(query.search || '').trim()
+  const normalisedSearch = searchQuery.toLowerCase()
+  const separateAddresses = getAddressBookAddresses(sessionData).map((address) => {
+    const typeNames = getCombinedAddressBookTypeNames(address)
+    const isTransporter = typeNames.some((name) => name.endsWith(' transporter'))
+
+    return {
+      ...address,
+      typeNames,
+      isTransporter,
+      // Only commercial transporters have an approval number
+      approvalNumberText: typeNames.includes('Commercial transporter') ? (address.approvalNumber || 'Not provided') : 'Not applicable'
+    }
+  // Addresses that are only a contact address are left out, as "Contact
+  // address" is not a type in these versions
+  }).filter((address) => address.typeNames.length)
+  // The example data holds the same name and address once per use (for
+  // example as a place of origin and again as a consignor). Show each as one
+  // row with all of its types. "View" goes to the first of the entries.
+  const mergeKey = (address) => [
+    address.isTransporter ? 'transporter' : 'address',
+    address.name,
+    (Array.isArray(address.addressLines) && address.addressLines.length ? address.addressLines.join(',') : address.address),
+    address.country
+  ].map((part) => String(part || '').trim().toLowerCase()).join('|')
+  const typeOrder = (name) => {
+    const index = ADDRESS_BOOK_COMBINED_TYPE_ORDER.indexOf(name)
+
+    return index === -1 ? ADDRESS_BOOK_COMBINED_TYPE_ORDER.length : index
+  }
+  const allAddresses = separateAddresses.reduce((merged, address) => {
+    const key = mergeKey(address)
+    const existing = merged.find((item) => item.mergeKey === key)
+
+    if (!existing) {
+      merged.push({ ...address, mergeKey: key, typeNames: address.typeNames.slice() })
+      return merged
+    }
+
+    address.typeNames.forEach((name) => {
+      if (!existing.typeNames.includes(name)) existing.typeNames.push(name)
+    })
+    existing.searchText = `${existing.searchText || ''} ${address.searchText || ''}`
+
+    return merged
+  }, []).map((address) => ({
+    ...address,
+    typeNames: address.typeNames.slice().sort((a, b) => typeOrder(a) - typeOrder(b))
+  }))
+  // The search covers everything. With a transporters tab, each tab then
+  // shows its own share of the matches.
+  const searchMatches = allAddresses.filter((address) =>
+    !normalisedSearch || String(address.searchText || '').toLowerCase().includes(normalisedSearch)
+  )
+  const inCurrentTab = (address) => !hasTransportersTab ||
+    (currentTab === 'transporters' ? address.isTransporter : !address.isTransporter)
+  const typeNamesInUse = allAddresses.filter(inCurrentTab).reduce((names, address) => {
+    address.typeNames.forEach((name) => {
+      if (!names.includes(name)) names.push(name)
+    })
+
+    return names
+  }, [])
+  const typeOptions = ADDRESS_BOOK_COMBINED_TYPE_ORDER
+    .filter((name) => typeNamesInUse.includes(name))
+    .concat(typeNamesInUse.filter((name) => !ADDRESS_BOOK_COMBINED_TYPE_ORDER.includes(name)).sort())
+  const typeFilter = typeOptions.includes(String(query.type || '')) ? String(query.type) : ''
+  const hrefFor = (page, tab = currentTab, keepType = true) => {
+    const params = new URLSearchParams()
+
+    if (hasTransportersTab && tab === 'transporters') params.set('tab', 'transporters')
+    if (searchQuery) params.set('search', searchQuery)
+    if (typeFilter && keepType) params.set('type', typeFilter)
+    if (page > 1) params.set('page', String(page))
+
+    const queryString = params.toString()
+
+    return `${basePath}${queryString ? `?${queryString}` : ''}`
+  }
+  const addresses = searchMatches
+    .filter(inCurrentTab)
+    .filter((address) => !typeFilter || address.typeNames.includes(typeFilter))
+  const totalPages = Math.max(1, Math.ceil(addresses.length / ADDRESS_BOOK_COMBINED_PAGE_SIZE))
+  const page = Math.min(Math.max(1, Number(query.page) || 1), totalPages)
+  const start = (page - 1) * ADDRESS_BOOK_COMBINED_PAGE_SIZE
+  const tabCount = (isTransporterTab) => searchMatches.filter((address) => address.isTransporter === isTransporterTab).length
+
+  return {
+    serviceNavActive: 'address-book',
+    hasTransportersTab,
+    currentTab,
+    // While a search is active each tab shows how many matches it holds
+    tabs: hasTransportersTab
+      ? [
+          { id: 'addresses', label: `Addresses${searchQuery ? ` (${tabCount(false)})` : ''}`, href: hrefFor(1, 'addresses', false), selected: currentTab === 'addresses' },
+          { id: 'transporters', label: `Transporters${searchQuery ? ` (${tabCount(true)})` : ''}`, href: hrefFor(1, 'transporters', false), selected: currentTab === 'transporters' }
+        ]
+      : null,
+    tabHeading: currentTab === 'transporters' ? 'Transporters' : 'Addresses',
+    itemNoun: currentTab === 'transporters' ? 'transporter' : 'address',
+    // Only transporters have an approval number, so the column is left out of
+    // the Addresses tab
+    showApprovalNumber: !hasTransportersTab || currentTab === 'transporters',
+    searchQuery,
+    searchTotal: searchMatches.length,
+    hasFilters: Boolean(searchQuery || typeFilter),
+    clearHref: hrefFor(1, currentTab, false).split('?')[0] + (hasTransportersTab && currentTab === 'transporters' ? '?tab=transporters' : ''),
+    formAction: basePath,
+    addHref: `${basePath}/add`,
+    typeItems: [{ value: '', text: 'All types', selected: !typeFilter }].concat(
+      typeOptions.map((name) => ({ value: name, text: name, selected: name === typeFilter }))
+    ),
+    addresses: addresses.slice(start, start + ADDRESS_BOOK_COMBINED_PAGE_SIZE),
+    total: addresses.length,
+    from: addresses.length ? start + 1 : 0,
+    to: Math.min(start + ADDRESS_BOOK_COMBINED_PAGE_SIZE, addresses.length),
+    pagination: totalPages > 1
+      ? {
+          previous: page > 1 ? { href: hrefFor(page - 1) } : null,
+          next: page < totalPages ? { href: hrefFor(page + 1) } : null,
+          items: Array.from({ length: totalPages }, (unused, index) => ({
+            number: index + 1,
+            href: hrefFor(index + 1),
+            current: index + 1 === page
+          }))
+        }
+      : null
+  }
+}
+
 function renderAddressBookPage (req, res) {
   const sessionData = req.session.data
   const successMessage = sessionData.addressBookSuccessMessage || null
 
   if (successMessage) {
     delete sessionData.addressBookSuccessMessage
+  }
+
+  const addressBookDesign = getAddressBookDesign(req, res)
+
+  if (addressBookDesign !== 'original') {
+    return res.render('address-book-combined', {
+      ...getCombinedAddressBookViewModel(req.query, sessionData, getAddressBookBasePath(res), addressBookDesign),
+      successMessage
+    })
   }
 
   return res.render('address-book', {
@@ -12296,6 +12512,20 @@ function renderAddressBookAddUsagePage (req, res, locals = {}) {
   })
 }
 
+// "Address book without tabs" (experimental): the individual types offered on
+// "Choose an address type". Each one maps to the group the rest of the add
+// address journey works with, and to the use that is ticked for the user.
+const ADDRESS_BOOK_COMBINED_ADD_TYPES = [
+  { value: 'place-of-origin', text: 'Place of origin', category: 'origin-and-consignor', addressType: 'place-of-origin' },
+  { value: 'consignor', text: 'Consignor', category: 'origin-and-consignor', addressType: 'consignor' },
+  { value: 'place-of-destination', text: 'Place of destination', category: 'destination-consignee-importer', addressType: 'place-of-destination' },
+  { value: 'consignee', text: 'Consignee', category: 'destination-consignee-importer', addressType: 'consignee' },
+  { value: 'importer', text: 'Importer', category: 'destination-consignee-importer', addressType: 'importer' },
+  { value: 'commercial-transporter', text: 'Commercial transporter', category: 'transporter', transporterType: 'commercial' },
+  { value: 'private-transporter', text: 'Private transporter', category: 'transporter', transporterType: 'private' },
+  { value: 'branch-address', text: 'Branch', category: 'branch', addressType: 'branch-address' }
+]
+
 function renderAddressBookAddPage (req, res, locals = {}) {
   const sessionData = req.session.data
   const isDr2 = Boolean(res.locals.isDesignRelease2Version)
@@ -12307,9 +12537,12 @@ function renderAddressBookAddPage (req, res, locals = {}) {
     backLink: addressBookBasePath,
     formAction: `${addressBookBasePath}/add`,
     pageHeading: isDr2 ? 'Choose an address type' : 'What is the new address for?',
-    addressTypeOptions: isDr2
-      ? getAddressBookAddCategoryOptions(isDr21)
-      : addressBookAddressTypes,
+    // "Address book without tabs" offers each type on its own, not in groups
+    addressTypeOptions: isCombinedAddressBookDesign(req, res)
+      ? ADDRESS_BOOK_COMBINED_ADD_TYPES
+      : (isDr2
+        ? getAddressBookAddCategoryOptions(isDr21)
+        : addressBookAddressTypes),
     selectedAddressType: locals.selectedAddressType != null
       ? locals.selectedAddressType
       : (isDr2
@@ -14659,7 +14892,13 @@ router.post('/address-book/add', (req, res) => {
   }
 
   if (isDr2) {
-    const category = getAddressBookAddCategory(validation.value)
+    const isCombinedDesign = isCombinedAddressBookDesign(req, res)
+    const combinedType = isCombinedDesign
+      ? ADDRESS_BOOK_COMBINED_ADD_TYPES.find((item) => item.value === validation.value)
+      : null
+    const category = isCombinedDesign
+      ? (combinedType ? getAddressBookAddCategory(combinedType.category) : null)
+      : getAddressBookAddCategory(validation.value)
 
     if (!category) {
       req.session.data.errors = {
@@ -14669,7 +14908,7 @@ router.post('/address-book/add', (req, res) => {
       }
       req.session.data.errorList = [{
         text: 'Select an address type',
-        href: '#address-type-origin-and-consignor'
+        href: isCombinedDesign ? '#address-type-place-of-origin' : '#address-type-origin-and-consignor'
       }]
 
       return renderAddressBookAddPage(req, res, {
@@ -14684,9 +14923,23 @@ router.post('/address-book/add', (req, res) => {
     req.session.data.addressBookShowManualAddress = false
     req.session.data.addressBookAddressUses = null
 
+    // The individual type chosen is carried forward: it is the address type,
+    // and it is already ticked on "What can this address be used for?"
+    if (combinedType && combinedType.addressType) {
+      req.session.data.addressBookAddressType = combinedType.addressType
+      req.session.data.addressBookAddressUses = [combinedType.addressType]
+    }
+
     if (category.value === 'transporter') {
       req.session.data.addressBookAddingTransporter = true
       req.session.data.transporterAddType = null
+
+      // Commercial or private was chosen here, so skip "Choose a transporter type"
+      if (combinedType && combinedType.transporterType) {
+        req.session.data.transporterAddType = combinedType.transporterType
+        return res.redirect(`/transporter/add/${combinedType.transporterType}`)
+      }
+
       return res.redirect('/transporter/add')
     }
 

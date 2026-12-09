@@ -52,6 +52,8 @@
         <input type="hidden" name="category" value="{{ categoryId }}">
       {% endif %}
       {% if isDesignRelease2Version %}
+      {# The magnifying glass button submits the search: results do not
+         change as the user types #}
       <div class="app-address-book-page__search app-address-book-page__search--standalone">
         <label class="govuk-label app-address-book-page__search-label" for="address-book-search">
           Search address book
@@ -69,7 +71,7 @@
             aria-describedby="address-book-search-hint"
             value="{{ searchQuery or '' }}"
           >
-          <button class="app-address-book-page__search-button" type="button" aria-label="Search">
+          <button class="app-address-book-page__search-button" type="submit" aria-label="Search">
             <span class="app-address-book-page__search-button-icon" aria-hidden="true"></span>
           </button>
         </div>
@@ -147,7 +149,7 @@
           <div class="govuk-tabs__panel app-address-book-page__tabs-panel">
             <h2 class="app-address-book-page__category-heading">{{ categoryHeading }}</h2>
 
-            <div class="app-address-book-page__panel-filter">
+            <div class="app-address-book-page__panel-filter app-address-book-combined__panel-filter">
               {{ govukSelect({
                 id: "address-book-type",
                 name: "type",
@@ -163,6 +165,15 @@
                   form: "address-book-filter"
                 },
                 items: typeItems
+              }) }}
+              {{ govukButton({
+                text: "Apply filter",
+                classes: "govuk-button--secondary govuk-!-margin-bottom-0",
+                preventDoubleClick: true,
+                attributes: {
+                  form: "address-book-filter",
+                  "data-address-book-apply-filter": ""
+                }
               }) }}
             </div>
 
