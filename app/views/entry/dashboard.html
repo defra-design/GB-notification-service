@@ -60,13 +60,11 @@
           </a>
         </p>
       {% endset %}
-      <div class="govuk-grid-row">
-        <div class="govuk-grid-column-two-thirds">
-          {{ govukNotificationBanner({
-            html: serviceUpdateHtml
-          }) }}
-        </div>
-      </div>
+      {# Full width, to match the rest of the dashboard. GOV.UK Frontend keeps
+         the text inside the banner to a readable line length. #}
+      {{ govukNotificationBanner({
+        html: serviceUpdateHtml
+      }) }}
     {% endif %}
 
     <section class="app-dr2-dashboard-intro" aria-labelledby="dashboard-page-heading">
