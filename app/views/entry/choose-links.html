@@ -1,5 +1,6 @@
 {% extends "layouts/main.html" %}
 {% from "govuk/components/notification-banner/macro.njk" import govukNotificationBanner %}
+{% from "govuk/components/details/macro.njk" import govukDetails %}
 
 {% set pageName = "Import notification service" %}
 {# Manage account and Sign out sit at the right-hand end of the bar; both are
@@ -85,9 +86,39 @@
       {% endfor %}
     {% endif %}
 
-    {# After the list, so "all other goods" has something to refer to.
-       TRACES link is a placeholder, as on the start page #}
-    <p class="govuk-body">For all other goods from non-EU countries, <a class="govuk-link" href="#">use TRACES</a> instead.</p>
+    {# Help for people who have reached this page but may not need to notify.
+       The content comes from the earlier "You may not need to submit an import
+       notification" page. Links and "[date]" are placeholders. #}
+    {% set notListedHtml %}
+      <p class="govuk-body">Since [date], the rules on import notifications have changed. What you need to do depends on what you're importing and where it's coming from.</p>
+
+      <h2 class="govuk-heading-s">Goods that do not need an import notification</h2>
+      <p class="govuk-body">You do not need to submit an import notification for these goods if they come from the EU:</p>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>animal by-products (ABP), such as hides, wool, pet food and manure</li>
+        <li>high-risk food and feed not of animal origin (HRFNAO), such as some nuts, spices, dried fruit and peppers</li>
+        <li>products of animal origin (POAO), such as meat, dairy products, eggs and honey</li>
+        <li>composite food products, such as pizza, filled pasta and chocolate</li>
+        <li>medium-risk plants and plant products, such as cut flowers, some fresh fruit and vegetables, and seeds for sowing</li>
+      </ul>
+      <p class="govuk-body">You must still follow all other import rules for these goods. Read <a class="govuk-link" href="#">Goods from the EU that do not need an import notification</a>.</p>
+
+      <h2 class="govuk-heading-s">Goods from non-EU countries</h2>
+      <p class="govuk-body">Only use this service for wild marine fish, cephalopods and crustaceans. For all other goods, <a class="govuk-link" href="#">use TRACES</a>, the EU system for imports and exports.</p>
+
+      <h2 class="govuk-heading-s">If you're still not sure</h2>
+      <p class="govuk-body govuk-!-margin-bottom-0"><a class="govuk-link" href="#">Check if you need to submit an import notification</a>.</p>
+    {% endset %}
+
+    {# A heading and a line of text above the details, so the help is noticed
+       without having to be opened #}
+    <h2 class="govuk-heading-m govuk-!-margin-top-7">Importing something else?</h2>
+    <p class="govuk-body">You may not need to submit an import notification.</p>
+
+    {{ govukDetails({
+      summaryText: "What to do if your goods are not listed",
+      html: notListedHtml
+    }) }}
   </div>
 
   <div class="govuk-grid-column-one-third">

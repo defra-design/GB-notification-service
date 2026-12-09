@@ -13203,6 +13203,8 @@ function applyEntryType (req, res, next) {
       res.locals.entryType = type
       res.locals.entryTypeName = ENTRY_TYPES[type].text
     }
+
+    Object.assign(res.locals, getEntryServiceUpdateLocals(req))
   }
 
   return next()
@@ -13891,8 +13893,215 @@ const ENTRY_TYPE_CODES = {
 // Order of the links on the "choose" pages: wild marine fish goes last
 const ENTRY_TYPE_LINK_ORDER = ['live-animals', 'germinal-products', 'high-risk-plants', 'marine-fish']
 
+// "Service updates on the dashboard" (experimental): the dashboard shows the
+// most important service update in a notification banner, with a link to the
+// rest. It is switched on by a cookie set at /entry/service-updates-demo and
+// switched off again at /entry/start, so the Sign-in to dashboard journey
+// itself never shows it. Hidden updates are remembered in a second cookie.
+const ENTRY_SERVICE_UPDATES_COOKIE = 'entry-service-updates'
+const ENTRY_HIDDEN_SERVICE_UPDATES_COOKIE = 'entry-hidden-service-updates'
+
+// Most important first. Made-up examples.
+const ENTRY_SERVICE_UPDATES = [
+  {
+    id: 'document-uploads',
+    heading: 'Problem with document uploads',
+    text: 'Some people cannot upload documents. You can save your notification and add documents later.',
+    date: '9 December 2026'
+  },
+  {
+    id: 'planned-maintenance',
+    heading: 'Planned maintenance on Sunday 13 December',
+    text: 'This service will be unavailable from 6am to 10am.',
+    date: '8 December 2026'
+  },
+  {
+    id: 'helpline-hours',
+    heading: 'Helpline hours over Christmas',
+    text: 'The APHA helpline is closed from 25 to 28 December.',
+    date: '7 December 2026'
+  },
+  // Older updates. The demo starts with these already read, so the Read tab
+  // has more than one page.
+  { id: 'address-book-search', heading: 'Address book search improved', text: 'You can now search across every type of address at once.', date: '1 December 2026', startsRead: true },
+  { id: 'maintenance-29-november', heading: 'Planned maintenance on Sunday 29 November', text: 'This service was unavailable from 6am to 8am.', date: '24 November 2026', startsRead: true },
+  { id: 'sign-in-fixed', heading: 'Sign-in problem fixed', text: 'Some people could not sign in on the morning of 18 November. This has been fixed.', date: '18 November 2026', startsRead: true },
+  { id: 'sign-in-problem', heading: 'Problem signing in', text: 'Some people cannot sign in. We are working to fix this.', date: '18 November 2026', startsRead: true },
+  { id: 'templates', heading: 'Templates are now available', text: 'You can save a notification as a template and use it to start new ones.', date: '12 November 2026', startsRead: true },
+  { id: 'maintenance-8-november', heading: 'Planned maintenance on Sunday 8 November', text: 'This service was unavailable from 6am to 10am.', date: '3 November 2026', startsRead: true },
+  { id: 'slow-uploads-fixed', heading: 'Slow document uploads fixed', text: 'Document uploads were slower than usual on 27 October. This has been fixed.', date: '28 October 2026', startsRead: true },
+  { id: 'helpline-bank-holiday', heading: 'Helpline closed on the bank holiday', text: 'The APHA helpline was closed on Monday 26 October.', date: '20 October 2026', startsRead: true },
+  { id: 'amend', heading: 'You can now amend a submitted notification', text: 'Open a submitted notification from your dashboard and select Amend.', date: '14 October 2026', startsRead: true },
+  { id: 'maintenance-4-october', heading: 'Planned maintenance on Sunday 4 October', text: 'This service was unavailable from 6am to 8am.', date: '29 September 2026', startsRead: true },
+  { id: 'service-launch', heading: 'Welcome to the import notification service', text: 'Use this service to tell APHA about live animals and germinal products you are importing from the EU.', date: '21 September 2026', startsRead: true }
+]
+
+// Updates shown on each page of the Unread and Read tabs
+const ENTRY_SERVICE_UPDATES_PAGE_SIZE = 10
+
+// One page of a tab's updates, with the items for the GOV.UK pagination
+// component. Each tab has its own page number in the address, and the Read
+// tab's links end in #read so that tab stays open.
+function paginateEntryServiceUpdates (updates, requestedPage, pageParam, otherParams, hash) {
+  const totalPages = Math.max(1, Math.ceil(updates.length / ENTRY_SERVICE_UPDATES_PAGE_SIZE))
+  const page = Math.min(Math.max(1, Number(requestedPage) || 1), totalPages)
+  const start = (page - 1) * ENTRY_SERVICE_UPDATES_PAGE_SIZE
+  const hrefFor = (number) => {
+    const params = new URLSearchParams(otherParams)
+
+    if (number > 1) {
+      params.set(pageParam, String(number))
+    }
+
+    const query = params.toString()
+
+    return `${ENTRY_BASE_PATH}/service-updates${query ? `?${query}` : ''}${hash}`
+  }
+
+  return {
+    updates: updates.slice(start, start + ENTRY_SERVICE_UPDATES_PAGE_SIZE),
+    from: updates.length ? start + 1 : 0,
+    to: Math.min(start + ENTRY_SERVICE_UPDATES_PAGE_SIZE, updates.length),
+    total: updates.length,
+    pagination: totalPages > 1
+      ? {
+          previous: page > 1 ? { href: hrefFor(page - 1) } : null,
+          next: page < totalPages ? { href: hrefFor(page + 1) } : null,
+          items: Array.from({ length: totalPages }, (unused, index) => ({
+            number: index + 1,
+            href: hrefFor(index + 1),
+            current: index + 1 === page
+          }))
+        }
+      : null
+  }
+}
+
+function getHiddenEntryServiceUpdateIds (req) {
+  return readCookie(req, ENTRY_HIDDEN_SERVICE_UPDATES_COOKIE)
+    .split(',')
+    .filter((id) => ENTRY_SERVICE_UPDATES.some((update) => update.id === id))
+}
+
+function getEntryServiceUpdateLocals (req) {
+  if (readCookie(req, ENTRY_SERVICE_UPDATES_COOKIE) !== 'on') {
+    return {}
+  }
+
+  const hiddenIds = getHiddenEntryServiceUpdateIds(req)
+  const visibleUpdates = ENTRY_SERVICE_UPDATES.filter((update) => !hiddenIds.includes(update.id))
+
+  return {
+    serviceUpdatesOn: true,
+    // The banner shows the first update that has not been hidden. No banner
+    // when there are none.
+    serviceUpdate: visibleUpdates[0] || null,
+    moreServiceUpdatesCount: Math.max(visibleUpdates.length - 1, 0),
+    // Updates the user has not marked as read. Hiding an update from the
+    // dashboard banner and marking it as read are the same thing.
+    unreadServiceUpdates: visibleUpdates,
+    readServiceUpdates: ENTRY_SERVICE_UPDATES.filter((update) => hiddenIds.includes(update.id))
+  }
+}
+
+function getEntryServiceUpdatesDashboardPath (res) {
+  return `${ENTRY_BASE_PATH}/${res.locals.entryType || 'live-animals'}`
+}
+
+router.get('/service-updates-demo', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  const cookieOptions = { path: ENTRY_BASE_PATH, sameSite: 'lax' }
+
+  res.cookie(ENTRY_TYPE_COOKIE, 'live-animals', cookieOptions)
+  res.cookie(ENTRY_SERVICE_UPDATES_COOKIE, 'on', cookieOptions)
+  // Start with the three newest updates unread and the older ones read
+  res.cookie(
+    ENTRY_HIDDEN_SERVICE_UPDATES_COOKIE,
+    ENTRY_SERVICE_UPDATES.filter((update) => update.startsRead).map((update) => update.id).join(','),
+    { ...cookieOptions, maxAge: 365 * 24 * 60 * 60 * 1000 }
+  )
+
+  return res.redirect(`${ENTRY_BASE_PATH}/live-animals`)
+})
+
+router.get('/hide-service-update', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  const id = String(req.query.id || '')
+  const hiddenIds = getHiddenEntryServiceUpdateIds(req)
+
+  if (ENTRY_SERVICE_UPDATES.some((update) => update.id === id) && !hiddenIds.includes(id)) {
+    hiddenIds.push(id)
+  }
+
+  res.cookie(ENTRY_HIDDEN_SERVICE_UPDATES_COOKIE, hiddenIds.join(','), {
+    path: ENTRY_BASE_PATH,
+    sameSite: 'lax',
+    maxAge: 365 * 24 * 60 * 60 * 1000
+  })
+
+  return res.redirect(getEntryServiceUpdatesDashboardPath(res))
+})
+
+// "Mark as read" on the Service updates page: the update moves to the Read
+// tab and is no longer shown on the dashboard
+router.post('/mark-service-update-read', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  const id = String((req.body && req.body.id) || '')
+  const hiddenIds = getHiddenEntryServiceUpdateIds(req)
+
+  if (ENTRY_SERVICE_UPDATES.some((update) => update.id === id) && !hiddenIds.includes(id)) {
+    hiddenIds.push(id)
+  }
+
+  res.cookie(ENTRY_HIDDEN_SERVICE_UPDATES_COOKIE, hiddenIds.join(','), {
+    path: ENTRY_BASE_PATH,
+    sameSite: 'lax',
+    maxAge: 365 * 24 * 60 * 60 * 1000
+  })
+
+  return res.redirect(`${ENTRY_BASE_PATH}/service-updates`)
+})
+
+// "Mark as unread" on the Read tab: the update goes back to the Unread tab
+// and can show on the dashboard again
+router.post('/mark-service-update-unread', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  const id = String((req.body && req.body.id) || '')
+  const hiddenIds = getHiddenEntryServiceUpdateIds(req).filter((hiddenId) => hiddenId !== id)
+
+  res.cookie(ENTRY_HIDDEN_SERVICE_UPDATES_COOKIE, hiddenIds.join(','), {
+    path: ENTRY_BASE_PATH,
+    sameSite: 'lax',
+    maxAge: 365 * 24 * 60 * 60 * 1000
+  })
+
+  // Stay on the Read tab
+  return res.redirect(`${ENTRY_BASE_PATH}/service-updates#read`)
+})
+
+router.get('/service-updates', (req, res, next) => {
+  if (!res.locals.isEntryVersion) return next()
+
+  const unreadPageQuery = req.query.unreadPage ? { unreadPage: String(req.query.unreadPage) } : {}
+  const readPageQuery = req.query.readPage ? { readPage: String(req.query.readPage) } : {}
+
+  return res.render('service-updates', {
+    unreadPage: paginateEntryServiceUpdates(res.locals.unreadServiceUpdates || [], req.query.unreadPage, 'unreadPage', readPageQuery, '#unread'),
+    readPage: paginateEntryServiceUpdates(res.locals.readServiceUpdates || [], req.query.readPage, 'readPage', unreadPageQuery, '#read'),
+    serviceNavActive: 'service-updates',
+    backLink: getEntryServiceUpdatesDashboardPath(res)
+  })
+})
+
 router.get('/start', (req, res, next) => {
   if (!res.locals.isEntryVersion) return next()
+
+  // Starting the Sign-in to dashboard journey switches the service updates off
+  res.clearCookie(ENTRY_SERVICE_UPDATES_COOKIE, { path: ENTRY_BASE_PATH })
 
   return res.render('start', { signInHref: `${ENTRY_BASE_PATH}/sign-in` })
 })

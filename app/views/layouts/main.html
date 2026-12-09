@@ -73,27 +73,38 @@ https://prototype-kit.service.gov.uk/docs/how-to-use-layouts
              chosen type, then Manage account and Sign out at the right-hand end.
              The type and "Change import type" are on the dashboard #}
           {% set entryTypeHref = journeyBasePath + "/" + entryType %}
+          {% set entryNavigation = [
+            {
+              href: entryTypeHref,
+              text: "Dashboard",
+              active: serviceNavActive == "dashboard"
+            },
+            {
+              href: navTemplatesHref,
+              text: "Templates",
+              active: serviceNavActive == "templates"
+            },
+            {
+              href: navAddressBookHref,
+              text: "Address book",
+              active: serviceNavActive == "address-book"
+            }
+          ] %}
+          {# "Service updates on the dashboard" (experimental) only: a link to
+             every service update, with the number unread, so the updates can
+             be reached whether or not the dashboard is showing a banner #}
+          {% if serviceUpdatesOn %}
+            {% set entryNavigationCount = entryNavigation.push({
+              href: journeyBasePath + "/service-updates",
+              text: "Service updates (" + unreadServiceUpdates.length + ")" if unreadServiceUpdates.length else "Service updates",
+              active: serviceNavActive == "service-updates"
+            }) %}
+          {% endif %}
           {{
             govukServiceNavigation({
               serviceName: "Import notification service",
               serviceUrl: entryTypeHref,
-              navigation: [
-                {
-                  href: entryTypeHref,
-                  text: "Dashboard",
-                  active: serviceNavActive == "dashboard"
-                },
-                {
-                  href: navTemplatesHref,
-                  text: "Templates",
-                  active: serviceNavActive == "templates"
-                },
-                {
-                  href: navAddressBookHref,
-                  text: "Address book",
-                  active: serviceNavActive == "address-book"
-                }
-              ],
+              navigation: entryNavigation,
               slots: {
                 navigationEnd: '<li class="govuk-service-navigation__item app-service-navigation__item--end"><a class="govuk-service-navigation__link" href="#">Manage account</a></li><li class="govuk-service-navigation__item app-service-navigation__item--last"><a class="govuk-service-navigation__link" href="' + journeyBasePath + '/start">Sign out</a></li>'
               }

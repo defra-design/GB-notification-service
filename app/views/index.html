@@ -25,7 +25,8 @@ Import notification service
   designRelease2: "7 December 2026",
   round2LiveAnimals: "7 December 2026",
   round1Germinals: "7 December 2026",
-  signInToDashboard: "7 December 2026",
+  signInToDashboard: "9 December 2026",
+  serviceUpdates: "9 December 2026",
   transporterRedesign: "7 December 2026",
   crossJourneyDashboard: "7 December 2026",
   round1LiveAnimals: "17 November 2026",
@@ -137,6 +138,12 @@ Import notification service
           title: { text: "Sign-in to dashboard" },
           hint: { html: signInToDashboardHintHtml },
           href: "/entry/start",
+          status: experimentalStatus
+        },
+        {
+          title: { text: "Service updates on the dashboard" },
+          hint: { html: versionHint("The live animals dashboard from Sign-in to dashboard, with a banner for the most important service update, a link to the rest and a way to hide each one.", lastUpdated.serviceUpdates) },
+          href: "/entry/service-updates-demo",
           status: experimentalStatus
         },
         {
