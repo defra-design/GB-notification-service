@@ -41,6 +41,34 @@
       }) }}
     {% endif %}
 
+    {# Service updates (experimental): the most important update, above the
+       page heading. Nothing is shown when there are no updates to show. #}
+    {% if serviceUpdate %}
+      {% set serviceUpdateHtml %}
+        <p class="govuk-notification-banner__heading">{{ serviceUpdate.heading }}</p>
+        <p class="govuk-body">{{ serviceUpdate.text }}</p>
+        <p class="govuk-body govuk-!-margin-bottom-0">
+          <a class="govuk-notification-banner__link" href="/entry/hide-service-update?id={{ serviceUpdate.id }}">Mark as read<span class="govuk-visually-hidden">: {{ serviceUpdate.heading }}</span></a>
+          {# Always a way through to the Service updates page, where read
+             updates are kept too #}
+          <a class="govuk-notification-banner__link govuk-!-margin-left-4" href="/entry/service-updates">
+            {%- if moreServiceUpdatesCount -%}
+              {{ moreServiceUpdatesCount }} more service update{{ "s" if moreServiceUpdatesCount != 1 }}
+            {%- else -%}
+              View all service updates
+            {%- endif -%}
+          </a>
+        </p>
+      {% endset %}
+      <div class="govuk-grid-row">
+        <div class="govuk-grid-column-two-thirds">
+          {{ govukNotificationBanner({
+            html: serviceUpdateHtml
+          }) }}
+        </div>
+      </div>
+    {% endif %}
+
     <section class="app-dr2-dashboard-intro" aria-labelledby="dashboard-page-heading">
       <div class="app-dr2-dashboard-intro__header">
         <p class="app-dr2-dashboard-intro__caption">Dashboard</p>
