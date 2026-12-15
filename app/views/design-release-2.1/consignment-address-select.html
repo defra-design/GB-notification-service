@@ -31,12 +31,22 @@
     {% include "partials/notification-status.html" %}
 
     {% if successMessage %}
+      {% if inferredAddressTypes %}
+        {# Experimental: a title that says what changed, and the message as the banner's heading #}
+        {{ govukNotificationBanner({
+          type: "success",
+          titleText: "Address book updated",
+          html: '<p class="govuk-notification-banner__heading">' + (successMessage | escape) + '</p>',
+          classes: "app-consignment-address-select-page__success-banner"
+        }) }}
+      {% else %}
       {{ govukNotificationBanner({
         type: "success",
         titleText: "Success",
         text: successMessage,
         classes: "app-consignment-address-select-page__success-banner"
       }) }}
+      {% endif %}
     {% endif %}
 
     <div class="app-consignment-address-select-page__title-row">
